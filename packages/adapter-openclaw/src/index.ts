@@ -3,12 +3,12 @@ import type {
   ArmRuntime,
   JsonlLineNormalizer,
   NativeTrajectoryReader,
-} from "@arm/core";
+} from "@windki/arm-core";
 import {
   asRecord,
   JsonlTrajectoryReader,
   normalizeMessageBlocks,
-} from "@arm/core";
+} from "@windki/arm-core";
 import { z } from "zod";
 
 export interface OpenClawPluginApi {

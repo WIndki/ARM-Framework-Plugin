@@ -5,7 +5,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import path from "node:path";
-import { resolveStateRoot } from "@arm/core";
+import { resolveStateRoot } from "@windki/arm-core";
 import { z } from "zod";
 import { handleApiRequest } from "./routes";
 import { app, html, styles } from "./ui";

@@ -1,15 +1,20 @@
 {
-  "name": "@arm/adapter-dsh",
+  "name": "@windki/arm-dsh",
   "version": "0.1.0",
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
   },
   "files": [
     "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
     "dist"
   ],
   "scripts": {
@@ -18,7 +23,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@arm/core": "workspace:*",
+    "@windki/arm-core": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -31,5 +36,14 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WIndki/ARM-Framework-Plugin.git",
+    "directory": "packages/adapter-dsh"
   }
 }

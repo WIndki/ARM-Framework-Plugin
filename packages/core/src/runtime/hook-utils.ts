@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
-import { accessSync, statSync } from "node:fs";
+import { accessSync, realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
@@ -66,6 +66,45 @@ function executableFile(candidate: string): boolean {
   }
 }
 
+function jsBinaryTarget(candidate: string): string | undefined {
+  if (!executableFile(candidate)) return undefined;
+  try {
+    const target = realpathSync(candidate);
+    return /\.(?:mjs|cjs|js)$/iu.test(target) && executableFile(target)
+      ? target
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function cliBinFromNodeModules(baseDir: string): string {
+  return path.join(
+    baseDir,
+    "node_modules",
+    "@windki",
+    "arm-cli",
+    "dist",
+    "bin.js",
+  );
+}
+
+function probeGlobalRoot(manager: "pnpm" | "npm"): string | undefined {
+  try {
+    const output = (
+      process.platform === "win32"
+        ? execFileSync("cmd.exe", ["/d", "/c", `${manager} root -g`], {
+            encoding: "utf8",
+            windowsHide: true,
+          })
+        : execFileSync(manager, ["root", "-g"], { encoding: "utf8" })
+    ).trim();
+    return output || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function resolveArmCliEntrypoint(
   pluginRoot: string,
   configured = process.env.ARM_CLI_ENTRYPOINT,
@@ -73,16 +112,25 @@ export function resolveArmCliEntrypoint(
   if (configured) return path.resolve(configured);
   const monorepo = path.resolve(pluginRoot, "../../cli/dist/bin.js");
   if (executableFile(monorepo)) return monorepo;
-  const candidates = [
-    path.join(process.cwd(), "node_modules", "@arm", "cli", "dist", "bin.js"),
+
+  const candidates: string[] = [];
+  let cursor = path.resolve(pluginRoot);
+  for (;;) {
+    candidates.push(cliBinFromNodeModules(cursor));
+    const parent = path.dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+  candidates.push(
+    cliBinFromNodeModules(process.cwd()),
     path.join(
       os.homedir(),
       "AppData",
       "Roaming",
       "npm",
       "node_modules",
-      "@arm",
-      "cli",
+      "@windki",
+      "arm-cli",
       "dist",
       "bin.js",
     ),
@@ -91,8 +139,8 @@ export function resolveArmCliEntrypoint(
       ".npm-global",
       "lib",
       "node_modules",
-      "@arm",
-      "cli",
+      "@windki",
+      "arm-cli",
       "dist",
       "bin.js",
     ),
@@ -101,51 +149,36 @@ export function resolveArmCliEntrypoint(
       "global",
       "5",
       "node_modules",
-      "@arm",
-      "cli",
+      "@windki",
+      "arm-cli",
       "dist",
       "bin.js",
     ),
-  ];
+  );
   for (const directory of (process.env.PATH ?? "").split(path.delimiter)) {
-    candidates.push(
-      path.join(directory, "node_modules", "@arm", "cli", "dist", "bin.js"),
-    );
-    candidates.push(
-      path.resolve(
-        directory,
-        "..",
-        "node_modules",
-        "@arm",
-        "cli",
-        "dist",
-        "bin.js",
-      ),
-    );
-    if (process.platform !== "win32")
-      candidates.push(path.join(directory, "arm"));
+    if (!directory) continue;
+    candidates.push(cliBinFromNodeModules(directory));
+    candidates.push(cliBinFromNodeModules(path.resolve(directory, "..")));
+    if (process.platform !== "win32") {
+      // 仅接受真实指向 JS 入口的符号链接，禁止将 shell 包装脚本传给 node。
+      const target = jsBinaryTarget(path.join(directory, "arm"));
+      if (target) candidates.push(target);
+    }
   }
-  for (const candidate of candidates)
+  for (const candidate of candidates) {
     if (executableFile(candidate)) return candidate;
-  try {
-    const globalRoot = (
-      process.platform === "win32"
-        ? execFileSync("cmd.exe", ["/d", "/c", "npm.cmd root -g"], {
-            encoding: "utf8",
-            windowsHide: true,
-          })
-        : execFileSync("npm", ["root", "-g"], { encoding: "utf8" })
-    ).trim();
+  }
+  for (const manager of ["pnpm", "npm"] as const) {
+    const globalRoot = probeGlobalRoot(manager);
+    if (!globalRoot) continue;
     const globalEntrypoint = path.join(
       globalRoot,
-      "@arm",
-      "cli",
+      "@windki",
+      "arm-cli",
       "dist",
       "bin.js",
     );
     if (executableFile(globalEntrypoint)) return globalEntrypoint;
-  } catch {
-    // npm 查询失败统一报告入口无法定位。
   }
   throw new Error("Could not resolve the arm CLI entrypoint");
 }

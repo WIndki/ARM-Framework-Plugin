@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520" role="img" aria-label="White-Box Obsidian Vault and Provenance Drill-Down">
+  <defs>
+    <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#E2E8F0" />
+    </pattern>
+    <marker id="arrowIndigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#6366F1" />
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706" />
+    </marker>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0F172A" flood-opacity="0.05" />
+    </filter>
+    <style>
+      .title { font: 700 28px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #0F172A; }
+      .subtitle { font: 500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #475569; }
+      .cardTitle { font: 700 17px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .badgeText { font: 600 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .bodyText { font: 500 13.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #1E293B; }
+      .monoText { font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .mutedText { font: 500 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #64748B; }
+    </style>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect width="1200" height="520" fill="#FFFFFF" />
+  <rect width="1200" height="520" fill="url(#dotGrid)" opacity="0.7" />
+
+  <!-- Header -->
+  <text x="600" y="52" text-anchor="middle" class="title">White-Box Obsidian Vault &amp; Provenance Drill-Down</text>
+  <text x="600" y="78" text-anchor="middle" class="subtitle">Deterministic chain verified on every background patch before commit: Semantic fact → Episodic trace → Read-only Host log</text>
+
+  <!-- CARD 1: Semantic (memories.md) -->
+  <g transform="translate(48, 108)" filter="url(#cardShadow)">
+    <rect width="332" height="328" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+    <rect width="332" height="52" rx="14" fill="#EEF2FF" />
+    <rect y="38" width="332" height="14" fill="#EEF2FF" />
+    <line x1="0" y1="52" x2="332" y2="52" stroke="#C7D2FE" stroke-width="1.2" />
+    <circle cx="24" cy="26" r="6" fill="#6366F1" />
+    <text x="40" y="32" class="cardTitle" fill="#312E81">Semantic (memories.md)</text>
+    <rect x="248" y="15" width="68" height="22" rx="11" fill="#6366F1" />
+    <text x="282" y="30" text-anchor="middle" class="badgeText" fill="#FFFFFF">Layer 3</text>
+
+    <!-- Superseded row -->
+    <rect x="18" y="70" width="296" height="62" rx="8" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+    <text x="30" y="94" class="mutedText" text-decoration="line-through">Old claim: Meeting is at 9:00 AM</text>
+    <text x="30" y="116" class="monoText" fill="#64748B">→ [[#^s2]] (superseded)   ^s1</text>
+
+    <!-- Active row -->
+    <rect x="18" y="146" width="296" height="72" rx="8" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.4" />
+    <text x="30" y="170" class="bodyText" fill="#065F46">Verified fact: Top-left symbol is</text>
+    <text x="30" y="191" class="bodyText" fill="#065F46">mirrored E  (from [[#^e3]])</text>
+    <text x="298" y="206" text-anchor="end" class="monoText" fill="#059669">^s2</text>
+
+    <!-- 5 States Strip -->
+    <text x="18" y="244" class="mutedText">Explicit Status Revisions (no silent overwrites):</text>
+    <g transform="translate(18, 256)">
+      <rect x="0" y="0" width="52" height="24" rx="12" fill="#D1FAE5" stroke="#34D399" />
+      <text x="26" y="16" text-anchor="middle" class="badgeText" fill="#065F46">active</text>
+
+      <rect x="60" y="0" width="84" height="24" rx="12" fill="#EEF2FF" stroke="#A5B4FC" />
+      <text x="102" y="16" text-anchor="middle" class="badgeText" fill="#3730A3">superseded</text>
+
+      <rect x="152" y="0" width="46" height="24" rx="12" fill="#FEF3C7" stroke="#FBBF24" />
+      <text x="175" y="16" text-anchor="middle" class="badgeText" fill="#92400E">stale</text>
+
+      <rect x="206" y="0" width="90" height="24" rx="12" fill="#FEE2E2" stroke="#FCA5A5" />
+      <text x="251" y="16" text-anchor="middle" class="badgeText" fill="#991B1B">contradicted</text>
+
+      <rect x="0" y="32" width="94" height="24" rx="12" fill="#F1F5F9" stroke="#CBD5E1" />
+      <text x="47" y="48" text-anchor="middle" class="badgeText" fill="#475569">downgraded</text>
+
+      <rect x="102" y="32" width="194" height="24" rx="12" fill="#EFF6FF" stroke="#BFDBFE" />
+      <text x="199" y="48" text-anchor="middle" class="badgeText" fill="#1E40AF">apply_patch + ProvenanceVerifier</text>
+    </g>
+  </g>
+
+  <!-- CARD 2: Episodic (Multimodal) -->
+  <g transform="translate(434, 108)" filter="url(#cardShadow)">
+    <rect width="332" height="328" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+    <rect width="332" height="52" rx="14" fill="#FEF3C7" />
+    <rect y="38" width="332" height="14" fill="#FEF3C7" />
+    <line x1="0" y1="52" x2="332" y2="52" stroke="#FCD34D" stroke-width="1.2" />
+    <circle cx="24" cy="26" r="6" fill="#D97706" />
+    <text x="40" y="32" class="cardTitle" fill="#78350F">Episodic (Multimodal)</text>
+    <rect x="248" y="15" width="68" height="22" rx="11" fill="#D97706" />
+    <text x="282" y="30" text-anchor="middle" class="badgeText" fill="#FFFFFF">Layer 2</text>
+
+    <!-- Event Entry Card -->
+    <rect x="18" y="70" width="296" height="106" rx="8" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+    <rect x="28" y="82" width="40" height="22" rx="6" fill="#FEF3C7" stroke="#F59E0B" />
+    <text x="48" y="97" text-anchor="middle" class="monoText" fill="#92400E">^e3</text>
+    <text x="78" y="97" class="bodyText">Append-only observation trace</text>
+
+    <!-- Thumbnail + ref -->
+    <rect x="28" y="114" width="64" height="48" rx="6" fill="#EFF6FF" stroke="#93C5FD" />
+    <circle cx="44" cy="128" r="5" fill="#60A5FA" />
+    <path d="M 32 156 L 48 138 L 62 148 L 74 132 L 88 156 Z" fill="#3B82F6" opacity="0.7" />
+    <text x="104" y="134" class="monoText" fill="#2563EB">![[crop_3.png]]</text>
+    <text x="104" y="155" class="monoText" fill="#475569">(transcript.jsonl:L41)</text>
+
+    <!-- Rollover Archive Link -->
+    <rect x="18" y="192" width="296" height="62" rx="8" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+    <text x="30" y="216" class="mutedText">Frozen Archive Rollover Chain:</text>
+    <rect x="30" y="225" width="136" height="22" rx="6" fill="#F1F5F9" stroke="#CBD5E1" />
+    <text x="98" y="240" text-anchor="middle" class="monoText" fill="#334155">[[memories_001]]</text>
+    <text x="176" y="240" class="mutedText">read-only history</text>
+
+    <!-- Invariant pill -->
+    <rect x="18" y="270" width="296" height="40" rx="8" fill="#FFFBEB" stroke="#FDE68A" />
+    <text x="166" y="294" text-anchor="middle" class="badgeText" fill="#92400E">Append-only ^eN · Global monotonic IDs across rollovers</text>
+  </g>
+
+  <!-- CARD 3: Native Source (Read-Only) -->
+  <g transform="translate(820, 108)" filter="url(#cardShadow)">
+    <rect width="332" height="328" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+    <rect width="332" height="52" rx="14" fill="#ECFDF5" />
+    <rect y="38" width="332" height="14" fill="#ECFDF5" />
+    <line x1="0" y1="52" x2="332" y2="52" stroke="#A7F3D0" stroke-width="1.2" />
+    <circle cx="24" cy="26" r="6" fill="#059669" />
+    <text x="40" y="32" class="cardTitle" fill="#064E3B">Native Source (Read-Only)</text>
+    <rect x="248" y="15" width="68" height="22" rx="11" fill="#059669" />
+    <text x="282" y="30" text-anchor="middle" class="badgeText" fill="#FFFFFF">Layer 1</text>
+
+    <!-- Host rows -->
+    <g transform="translate(18, 70)">
+      <rect width="296" height="40" rx="8" fill="#FFFFFF" stroke="#CBD5E1" />
+      <circle cx="18" cy="20" r="4.5" fill="#2563EB" />
+      <text x="32" y="25" class="bodyText">DSH NEXT</text>
+      <text x="282" y="25" text-anchor="end" class="monoText" fill="#475569">session.v4.jsonl.zstd</text>
+
+      <rect y="48" width="296" height="40" rx="8" fill="#FFFFFF" stroke="#CBD5E1" />
+      <circle cx="18" cy="68" r="4.5" fill="#0F172A" />
+      <text x="32" y="73" class="bodyText">Codex CLI</text>
+      <text x="282" y="73" text-anchor="end" class="monoText" fill="#475569">rollout-*.jsonl :L41</text>
+
+      <rect y="96" width="296" height="40" rx="8" fill="#FFFFFF" stroke="#CBD5E1" />
+      <circle cx="18" cy="116" r="4.5" fill="#D97706" />
+      <text x="32" y="121" class="bodyText">Claude / OpenClaw</text>
+      <text x="282" y="121" text-anchor="end" class="monoText" fill="#475569">transcript.jsonl</text>
+
+      <rect y="144" width="296" height="40" rx="8" fill="#FFFFFF" stroke="#CBD5E1" />
+      <circle cx="18" cy="164" r="4.5" fill="#6366F1" />
+      <text x="32" y="169" class="bodyText">Hermes</text>
+      <text x="282" y="169" text-anchor="end" class="monoText" fill="#475569">state.db#msg:14</text>
+    </g>
+
+    <!-- Zero Duplication Badge -->
+    <rect x="18" y="268" width="296" height="42" rx="8" fill="#D1FAE5" stroke="#34D399" stroke-width="1.2" />
+    <path d="M 42 280 L 52 284 L 52 292 C 52 298 47 302 42 304 C 37 302 32 298 32 292 L 32 284 Z" fill="#059669" />
+    <path d="M 38 292 L 41 295 L 47 288" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    <text x="64" y="294" class="badgeText" fill="#065F46">Zero Duplication · NativeTrajectoryReader</text>
+  </g>
+
+  <!-- Connector Arrows Between Cards -->
+  <!-- Card 1 to Card 2 -->
+  <path d="M 366 292 C 398 292, 404 202, 430 202" fill="none" stroke="#6366F1" stroke-width="2.5" marker-end="url(#arrowIndigo)" />
+  <rect x="372" y="232" width="70" height="22" rx="11" fill="#EEF2FF" stroke="#6366F1" />
+  <text x="407" y="247" text-anchor="middle" class="monoText" fill="#3730A3">[[#^e3]]</text>
+
+  <!-- Card 2 to Card 3 -->
+  <path d="M 760 258 C 788 258, 794 218, 816 218" fill="none" stroke="#D97706" stroke-width="2.5" marker-end="url(#arrowAmber)" />
+  <rect x="771" y="228" width="44" height="22" rx="11" fill="#FEF3C7" stroke="#D97706" />
+  <text x="793" y="243" text-anchor="middle" class="monoText" fill="#92400E">:L41</text>
+
+  <!-- Footer Note Pill -->
+  <rect x="290" y="458" width="620" height="36" rx="18" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2" />
+  <text x="600" y="481" text-anchor="middle" class="badgeText" fill="#334155">100% Plain Markdown in .arm/memories.md  ·  Inspect directly in Obsidian, your IDE, or arm ui</text>
+</svg>

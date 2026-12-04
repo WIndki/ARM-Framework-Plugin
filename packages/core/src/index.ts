@@ -8,7 +8,8 @@ export {
   resolveStateRoot,
   saveArmConfig,
 } from "@/config/arm-config";
-export { hasErrorCode, isContained } from "@/fs/fs-utils";
+export { hasErrorCode, isContained, writeTextAtomic } from "@/fs/fs-utils";
+export { parseYamlRecord, stringifyYamlRecord } from "@/fs/yaml-utils";
 export { ArmHarness, type BatchReport } from "@/harness/arm-harness";
 export {
   AiSdkMemorizerRunner,
@@ -72,6 +73,8 @@ export { WriterLock } from "@/runtime/writer-lock";
 export {
   type JsonlLineNormalizer,
   JsonlTrajectoryReader,
+  normalizeJsonlRecord,
+  validateTrajectoryUnitRef,
 } from "@/trajectory/jsonl-reader";
 export {
   asRecord,

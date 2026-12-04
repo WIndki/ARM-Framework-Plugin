@@ -18,7 +18,7 @@ import {
   saveArmConfig,
   TelemetryCollector,
   testMemorizerConnection,
-} from "@arm/core";
+} from "@windki/arm-core";
 import { z } from "zod";
 
 const workspaceQuery = z.strictObject({

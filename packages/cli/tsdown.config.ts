@@ -9,5 +9,5 @@ export default defineConfig({
   sourcemap: true,
   fixedExtension: false,
   unbundle: true,
-  deps: { neverBundle: [/^@arm\//] },
+  deps: { neverBundle: [/^@windki\/arm-/] },
 });

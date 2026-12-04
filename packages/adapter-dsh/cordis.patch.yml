@@ -1,4 +1,4 @@
 - insert:
     - id: arm-memory
-      name: arm-memory
+      name: "@windki/arm-dsh"
       config: {}

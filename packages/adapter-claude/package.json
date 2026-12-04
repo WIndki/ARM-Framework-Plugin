@@ -1,12 +1,13 @@
 {
-  "name": "@arm/adapter-claude",
+  "name": "@windki/arm-claude",
   "version": "0.1.0",
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     ".claude-plugin",
@@ -19,7 +20,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@arm/core": "workspace:*",
+    "@windki/arm-core": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -27,5 +28,14 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WIndki/ARM-Framework-Plugin.git",
+    "directory": "packages/adapter-claude"
   }
 }

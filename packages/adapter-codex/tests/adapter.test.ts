@@ -1,7 +1,12 @@
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { Buffer } from "node:buffer";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { JsonlTrajectoryReader } from "@arm/core";
-import { createTempWorkspace } from "@arm/core/testing";
+import { fileURLToPath } from "node:url";
+import { ArmDaemonClient, JsonlTrajectoryReader } from "@windki/arm-core";
+import { createTempWorkspace } from "@windki/arm-core/testing";
 import { expect, it } from "vitest";
 import { CodexJsonlNormalizer } from "@/normalizer";
 import { CodexRolloutResolver } from "@/reader";
@@ -98,3 +103,98 @@ it("resolves rollouts and evicts a stale cache entry", async () => {
   expect((await reader.readSince(0)).entries).toHaveLength(1);
   await workspace.cleanup();
 });
+
+it("runs the built Codex hooks as real child processes against ArmDaemon", async () => {
+  const workspace = await createTempWorkspace();
+  const stateRoot = path.join(workspace.workspaceRoot, "global-state");
+  const codexHome = path.join(workspace.workspaceRoot, ".codex");
+  const rolloutDir = path.join(codexHome, "sessions", "2026", "12", "04");
+  const rolloutPath = path.join(rolloutDir, "rollout-a-codex-session.jsonl");
+  const hook = fileURLToPath(new URL("../dist/hook.js", import.meta.url));
+  const cli = fileURLToPath(new URL("../../cli/dist/bin.js", import.meta.url));
+  const configPath = path.join(workspace.workspaceRoot, ".arm", "config.json");
+  const client = new ArmDaemonClient({ stateRoot, entrypoint: cli });
+  await mkdir(path.dirname(configPath), { recursive: true });
+  await mkdir(rolloutDir, { recursive: true });
+  await writeFile(configPath, JSON.stringify({ enabled: false }));
+  await writeFile(rolloutPath, `${JSON.stringify({ type: "session_meta" })}\n`);
+  async function runHook(event: string, argvPayload?: string) {
+    const child = spawn(
+      process.execPath,
+      argvPayload === undefined ? [hook, event] : [hook, event, argvPayload],
+      {
+        cwd: process.cwd(),
+        windowsHide: true,
+        env: {
+          ...process.env,
+          ARM_STATE_DIR: stateRoot,
+          ARM_CLI_ENTRYPOINT: cli,
+          CODEX_HOME: codexHome,
+        },
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+    if (argvPayload === undefined) {
+      child.stdin.end(
+        JSON.stringify({
+          session_id: "codex-session",
+          cwd: workspace.workspaceRoot,
+          filename: rolloutPath,
+          hook_event_name: event,
+        }),
+      );
+    } else {
+      child.stdin.end();
+    }
+    const [code] = await once(child, "close");
+    expect(code, Buffer.concat(stderr).toString("utf8")).toBe(0);
+    return Buffer.concat(stdout).toString("utf8");
+  }
+  try {
+    expect(await runHook("pull")).toBe("");
+    expect(
+      await runHook(
+        "notify",
+        JSON.stringify({
+          "thread-id": "codex-session",
+          cwd: workspace.workspaceRoot,
+          filename: rolloutPath,
+        }),
+      ),
+    ).toBe("");
+    expect(await runHook("drain")).toBe("");
+    expect(await client.status()).toMatchObject({ pid: expect.any(Number) });
+    const pluginManifest = JSON.parse(
+      await readFile(
+        fileURLToPath(new URL("../.codex-plugin/plugin.json", import.meta.url)),
+        "utf8",
+      ),
+    ) as { name: string; hooks: string };
+    expect(pluginManifest).toMatchObject({
+      name: "arm-memory",
+      hooks: "./hooks/hooks.json",
+    });
+    const hooksConfig = JSON.parse(
+      await readFile(
+        fileURLToPath(new URL("../hooks/hooks.json", import.meta.url)),
+        "utf8",
+      ),
+    ) as { hooks: { UserPromptSubmit: Array<{ hooks: unknown[] }> } };
+    expect(hooksConfig.hooks.UserPromptSubmit[0]?.hooks).toHaveLength(1);
+    expect(
+      existsSync(fileURLToPath(new URL("../.mcp.json", import.meta.url))),
+    ).toBe(false);
+  } finally {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await client.stop();
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if ((await client.status()) === undefined) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    await workspace.cleanup();
+  }
+}, 30_000);

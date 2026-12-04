@@ -4,8 +4,8 @@ import type {
   NativeTrajectoryReader,
   NormalizedTrajectoryEntry,
   TrajectoryRef,
-} from "@arm/core";
-import { TrajectoryRefSchema } from "@arm/core";
+} from "@windki/arm-core";
+import { TrajectoryRefSchema } from "@windki/arm-core";
 import { z } from "zod";
 
 export interface HermesTrajectoryReaderOptions {

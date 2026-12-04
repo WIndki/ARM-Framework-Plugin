@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "ARM background memory",
+    "description": "Maintains Obsidian workspace memory asynchronously from DSH session trajectories."
+  }
+}

@@ -15,9 +15,9 @@ import {
   ObsidianVault,
   SemanticChangelog,
   TelemetryCollector,
-} from "@arm/core";
-import { createTempWorkspace } from "@arm/core/testing";
-import { ArmWebUiServer } from "@arm/webui";
+} from "@windki/arm-core";
+import { createTempWorkspace } from "@windki/arm-core/testing";
+import { ArmWebUiServer } from "@windki/arm-webui";
 import { expect, it } from "vitest";
 
 it("serves the local explorer, masks config, reads runtime data and confines image assets", async () => {

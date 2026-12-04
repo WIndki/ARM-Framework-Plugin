@@ -1,5 +1,8 @@
-import type { JsonlLineNormalizer, NormalizedTrajectoryEntry } from "@arm/core";
-import { asRecord, normalizeMessageBlocks } from "@arm/core";
+import type {
+  JsonlLineNormalizer,
+  NormalizedTrajectoryEntry,
+} from "@windki/arm-core";
+import { asRecord, normalizeMessageBlocks } from "@windki/arm-core";
 
 function normalizeResponseItem(
   item: Record<string, unknown>,

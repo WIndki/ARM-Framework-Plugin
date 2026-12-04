@@ -21,6 +21,51 @@ const deltaBlock =
   /<!-- arm:delta:start(?:\s[^>]*?)?\s*-->[\s\S]*?<!-- arm:delta:end\s*-->/g;
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
+export function normalizeJsonlRecord(
+  text: string,
+  unit: number,
+  normalize: JsonlLineNormalizer,
+): NormalizedTrajectoryEntry | undefined {
+  const trimmed = text.replace(/\r$/u, "");
+  if (!trimmed.trim()) return undefined;
+  const normalized = normalize(JSON.parse(trimmed), unit);
+  if (!normalized) return undefined;
+  const entry = NormalizedTrajectoryEntrySchema.parse({
+    ...normalized,
+    unit,
+  });
+  const parts: MultimodalPart[] = [];
+  for (const part of entry.parts) {
+    if (part.type !== "text") {
+      parts.push(part);
+      continue;
+    }
+    const cleaned = part.text.replace(deltaBlock, "");
+    if (cleaned.trim()) parts.push({ ...part, text: cleaned });
+  }
+  return parts.length > 0 ? { ...entry, parts } : undefined;
+}
+
+export function validateTrajectoryUnitRef(
+  sourceId: string,
+  latestUnit: number,
+  ref: TrajectoryRef,
+) {
+  if (!TrajectoryRefSchema.safeParse(ref).success || ref.source !== sourceId) {
+    return {
+      valid: false as const,
+      reason: "Trajectory source or unit range is invalid",
+    };
+  }
+  const valid = (ref.endUnit ?? ref.startUnit) <= latestUnit;
+  return valid
+    ? { valid: true as const }
+    : {
+        valid: false as const,
+        reason: "Reference exceeds the complete trajectory line range",
+      };
+}
+
 export class JsonlTrajectoryReader implements NativeTrajectoryReader {
   private checkpoint = { unit: 0, offset: 0 };
 
@@ -42,24 +87,12 @@ export class JsonlTrajectoryReader implements NativeTrajectoryReader {
     const entries: NormalizedTrajectoryEntry[] = [];
     const end = await this.scan(start, (line, unit) => {
       if (unit <= afterUnit) return;
-      const text = decoder.decode(line).replace(/\r$/, "");
-      if (!text.trim()) return;
-      const normalized = this.normalize(JSON.parse(text), unit);
-      if (!normalized) return;
-      const entry = NormalizedTrajectoryEntrySchema.parse({
-        ...normalized,
+      const entry = normalizeJsonlRecord(
+        decoder.decode(line),
         unit,
-      });
-      const parts: MultimodalPart[] = [];
-      for (const part of entry.parts) {
-        if (part.type !== "text") {
-          parts.push(part);
-          continue;
-        }
-        const cleaned = part.text.replace(deltaBlock, "");
-        if (cleaned.trim()) parts.push({ ...part, text: cleaned });
-      }
-      if (parts.length > 0) entries.push({ ...entry, parts });
+        this.normalize,
+      );
+      if (entry) entries.push(entry);
     });
     if (end.unit < afterUnit)
       throw new RangeError("Trajectory cursor exceeds complete rows");
@@ -71,23 +104,11 @@ export class JsonlTrajectoryReader implements NativeTrajectoryReader {
   }
 
   async validateRef(ref: TrajectoryRef) {
-    if (
-      !TrajectoryRefSchema.safeParse(ref).success ||
-      ref.source !== this.sourceId
-    ) {
-      return {
-        valid: false,
-        reason: "Trajectory source or unit range is invalid",
-      };
-    }
-    const valid =
-      (ref.endUnit ?? ref.startUnit) <= (await this.getLatestUnit());
-    return valid
-      ? { valid }
-      : {
-          valid,
-          reason: "Reference exceeds the complete trajectory line range",
-        };
+    return validateTrajectoryUnitRef(
+      this.sourceId,
+      await this.getLatestUnit(),
+      ref,
+    );
   }
 
   private async scan(

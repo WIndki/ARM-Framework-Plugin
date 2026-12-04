@@ -6,7 +6,7 @@
   "description": "Asynchronous Reasoner--Memorizer (ARM) TypeScript plugin for long-horizon agent harnesses.",
   "packageManager": "pnpm@10.19.0",
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.15.0"
   },
   "scripts": {
     "build": "pnpm -r build",

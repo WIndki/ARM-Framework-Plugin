@@ -5,7 +5,7 @@ import {
   ArmDaemonClient,
   readBoundedJsonInput,
   resolveArmCliEntrypoint,
-} from "@arm/core";
+} from "@windki/arm-core";
 import { z } from "zod";
 import { ClaudeHookInputSchema, normalizeClaudePath } from "./hooks";
 

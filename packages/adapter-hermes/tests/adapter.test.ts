@@ -3,8 +3,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { ProvenanceVerifier } from "@arm/core";
-import { createTempWorkspace } from "@arm/core/testing";
+import { ProvenanceVerifier } from "@windki/arm-core";
+import { createTempWorkspace } from "@windki/arm-core/testing";
 import { expect, it } from "vitest";
 import { HermesSqliteTrajectoryReader } from "@/reader";
 

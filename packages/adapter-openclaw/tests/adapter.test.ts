@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { ArmRuntime } from "@arm/core";
-import { createTempWorkspace } from "@arm/core/testing";
+import { ArmRuntime } from "@windki/arm-core";
+import { createTempWorkspace } from "@windki/arm-core/testing";
 import { expect, it } from "vitest";
 import {
   OpenClawJsonlNormalizer,

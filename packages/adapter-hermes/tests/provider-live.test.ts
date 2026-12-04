@@ -4,8 +4,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { ArmDaemon } from "@arm/core";
-import { createTempWorkspace } from "@arm/core/testing";
+import { ArmDaemon } from "@windki/arm-core";
+import { createTempWorkspace } from "@windki/arm-core/testing";
 import { it } from "vitest";
 import { HermesSqliteTrajectoryReader } from "@/reader";
 

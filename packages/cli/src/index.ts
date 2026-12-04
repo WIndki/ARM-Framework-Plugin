@@ -2,9 +2,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { parseArgs } from "node:util";
-import { createClaudeTrajectoryReader } from "@arm/adapter-claude";
-import { createCodexTrajectoryReader } from "@arm/adapter-codex";
-import { createHermesTrajectoryReader } from "@arm/adapter-hermes";
+import { createClaudeTrajectoryReader } from "@windki/arm-claude";
+import { createCodexTrajectoryReader } from "@windki/arm-codex";
 import {
   ArmConfigOverridesSchema,
   ArmDaemon,
@@ -14,34 +13,65 @@ import {
   loadArmConfigOverrides,
   resolveStateRoot,
   saveArmConfig,
-} from "@arm/core";
-import { ArmWebUiServer } from "@arm/webui";
+} from "@windki/arm-core";
+import { createDshTrajectoryReader } from "@windki/arm-dsh";
+import { createHermesTrajectoryReader } from "@windki/arm-hermes";
+import { ArmWebUiServer } from "@windki/arm-webui";
 import { z } from "zod";
+import { openBrowser } from "./browser";
 import {
   createDefaultHookRegistry,
   type HookRegistry,
   readHookStdin,
 } from "./hooks";
+import {
+  type InstallEnvironment,
+  InstallScopeSchema,
+  InstallTargetSchema,
+  runInstallCommand,
+} from "./install";
 
+export { openBrowser } from "./browser";
 export {
   createDefaultHookRegistry,
   HookRegistry,
   readHookStdin,
 } from "./hooks";
+export {
+  type CommandExecution,
+  type InstallCommandOptions,
+  type InstallEnvironment,
+  type InstallHost,
+  type InstallHostReport,
+  InstallHostSchema,
+  type InstallScope,
+  InstallScopeSchema,
+  type InstallSummary,
+  type InstallTarget,
+  InstallTargetSchema,
+  resolvePackageDir,
+  runInstallCommand,
+} from "./install";
 
 const help = [
   "Usage: arm <command>",
   "",
+  "  install <dsh|codex|claude|openclaw|hermes|all> [--scope user|workspace] [--profile <name>] [--workspace <dir>] [--dry-run] [--no-ui]",
+  "  uninstall <dsh|codex|claude|openclaw|hermes|all> [--scope user|workspace] [--profile <name>] [--workspace <dir>] [--dry-run]",
   "  daemon [start|serve|stop|status]",
   "  hook <host> <pull|notify|drain>",
   "  status [--workspace <dir>] [--session <id>]",
   "  drain [--workspace <dir>] [--session <id>] [--timeout <ms>]",
   "  verify [--workspace <dir>] [--session <id>]",
   "  config [show|get <key>|set <key> <value>] [--workspace <dir>]",
-  "  ui [--port <n>] [--workspace <dir>]",
+  "  ui [--port <n>] [--workspace <dir>] [--open]",
   "  --help | --version",
 ].join("\n");
-const timeoutSchema = z.coerce.number().int().positive().max(2_147_483_647);
+const nonEmptyInt = z.string().regex(/^\d+$/u).transform(Number);
+const timeoutSchema = nonEmptyInt.pipe(
+  z.number().int().positive().max(2_147_483_647),
+);
+const portSchema = nonEmptyInt.pipe(z.number().int().min(0).max(65535));
 const sessionSchema = z.string().regex(/^[A-Za-z0-9_-]+$/u);
 const packageConfig = z.object({ version: z.string() });
 
@@ -52,6 +82,39 @@ export interface CliOptions {
   readonly stdin?: Readable;
   readonly stdout?: (value: string) => void;
   readonly hooks?: HookRegistry;
+  readonly installEnv?: InstallEnvironment;
+  readonly openUrl?: (url: string) => Promise<void>;
+}
+
+async function serveWebUi(
+  options: {
+    workspaceRoot: string;
+    stateRoot: string;
+    port?: number;
+    open: boolean;
+    openUrl?: (url: string) => Promise<void>;
+  },
+  write: (value: string) => void,
+): Promise<void> {
+  const webUi = new ArmWebUiServer({
+    workspaceRoot: options.workspaceRoot,
+    stateRoot: options.stateRoot,
+    ...(options.port !== undefined ? { port: options.port } : {}),
+  });
+  const url = await webUi.start();
+  write(url);
+  if (options.open) {
+    await (options.openUrl ?? openBrowser)(url).catch(() => undefined);
+  }
+  await new Promise<void>((resolve, reject) => {
+    const close = () => {
+      process.removeListener("SIGINT", close);
+      process.removeListener("SIGTERM", close);
+      void webUi.close().then(resolve, reject);
+    };
+    process.once("SIGINT", close);
+    process.once("SIGTERM", close);
+  });
 }
 
 export async function runCli(
@@ -71,6 +134,11 @@ export async function runCli(
       session: { type: "string" },
       timeout: { type: "string" },
       port: { type: "string" },
+      scope: { type: "string" },
+      profile: { type: "string" },
+      "dry-run": { type: "boolean" },
+      "no-ui": { type: "boolean" },
+      open: { type: "boolean" },
     },
   });
   const [command, action, ...rest] = parsed.positionals;
@@ -98,37 +166,64 @@ export async function runCli(
     ...(sessionId !== undefined && { sessionId }),
   };
   const timeout = timeoutSchema.optional().parse(parsed.values.timeout);
-  const port = z.coerce
-    .number()
-    .int()
-    .min(0)
-    .max(65535)
-    .optional()
-    .parse(parsed.values.port);
+  const port = portSchema.optional().parse(parsed.values.port);
   const client = new ArmDaemonClient({
     stateRoot,
     ...(options.entrypoint !== undefined && { entrypoint: options.entrypoint }),
   });
   switch (command) {
+    case "install":
+    case "uninstall": {
+      if (rest.length) throw new Error(`Unexpected ${command} arguments`);
+      const target = InstallTargetSchema.parse(action ?? "all");
+      const installScope = InstallScopeSchema.parse(
+        parsed.values.scope ?? "user",
+      );
+      const dryRun = parsed.values["dry-run"] ?? false;
+      const noUi = parsed.values["no-ui"] ?? false;
+      const summary = await runInstallCommand({
+        action: command,
+        target,
+        scope: installScope,
+        workspaceRoot,
+        ...(parsed.values.profile !== undefined && {
+          profile: parsed.values.profile,
+        }),
+        dryRun,
+        env: { stateRoot, ...options.installEnv },
+      });
+      print(summary);
+      if (command === "install" && !dryRun && !noUi && summary.needsConfig) {
+        await serveWebUi(
+          {
+            workspaceRoot,
+            stateRoot,
+            ...(port !== undefined && { port }),
+            open: true,
+            ...(options.openUrl !== undefined && {
+              openUrl: options.openUrl,
+            }),
+          },
+          write,
+        );
+      }
+      return 0;
+    }
     case "ui": {
       if (action !== undefined || rest.length)
         throw new Error("Unexpected ui command arguments");
-      const webUi = new ArmWebUiServer({
-        workspaceRoot,
-        stateRoot,
-        ...(port !== undefined ? { port } : {}),
-      });
-      const url = await webUi.start();
-      write(url);
-      await new Promise<void>((resolve, reject) => {
-        const close = () => {
-          process.removeListener("SIGINT", close);
-          process.removeListener("SIGTERM", close);
-          void webUi.close().then(resolve, reject);
-        };
-        process.once("SIGINT", close);
-        process.once("SIGTERM", close);
-      });
+      await serveWebUi(
+        {
+          workspaceRoot,
+          stateRoot,
+          ...(port !== undefined && { port }),
+          open: parsed.values.open ?? false,
+          ...(options.openUrl !== undefined && {
+            openUrl: options.openUrl,
+          }),
+        },
+        write,
+      );
       return 0;
     }
     case "daemon": {
@@ -141,6 +236,12 @@ export async function runCli(
           .optional()
           .parse(process.env.ARM_DAEMON_IDLE_MS);
         const daemon = new ArmDaemon(stateRoot, idle);
+        daemon.registerReaderFactory("dsh", async (input) =>
+          createDshTrajectoryReader({
+            sourceId: input.sourceId,
+            filename: input.filename,
+          }),
+        );
         daemon.registerReaderFactory("claude", async (input) =>
           createClaudeTrajectoryReader({
             sourceId: input.sourceId,

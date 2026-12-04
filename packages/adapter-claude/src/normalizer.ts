@@ -1,5 +1,5 @@
-import type { JsonlLineNormalizer } from "@arm/core";
-import { asRecord, normalizeMessageBlocks } from "@arm/core";
+import type { JsonlLineNormalizer } from "@windki/arm-core";
+import { asRecord, normalizeMessageBlocks } from "@windki/arm-core";
 
 export const ClaudeJsonlNormalizer: JsonlLineNormalizer = (value) => {
   const record = asRecord(value);

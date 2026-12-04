@@ -1,11 +1,11 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { createClaudeTrajectoryReader } from "@arm/adapter-claude";
-import { createCodexTrajectoryReader } from "@arm/adapter-codex";
-import { createHermesTrajectoryReader } from "@arm/adapter-hermes";
-import { ArmDaemon, ArmDaemonClient } from "@arm/core";
-import { createTempWorkspace } from "@arm/core/testing";
+import { createClaudeTrajectoryReader } from "@windki/arm-claude";
+import { createCodexTrajectoryReader } from "@windki/arm-codex";
+import { ArmDaemon, ArmDaemonClient } from "@windki/arm-core";
+import { createTempWorkspace } from "@windki/arm-core/testing";
+import { createHermesTrajectoryReader } from "@windki/arm-hermes";
 import { expect, it } from "vitest";
 import { runCli } from "@/index";
 

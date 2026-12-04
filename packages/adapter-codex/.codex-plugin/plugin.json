@@ -1,0 +1,22 @@
+{
+  "name": "arm-memory",
+  "version": "0.1.0",
+  "description": "Asynchronous Reasoner-Memorizer background workspace memory for Codex.",
+  "author": {
+    "name": "WIndki"
+  },
+  "repository": "https://github.com/WIndki/ARM-Framework-Plugin",
+  "license": "MIT",
+  "keywords": ["memory", "arm", "obsidian", "provenance", "long-horizon"],
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "ARM Background Memory",
+    "shortDescription": "Asynchronous Obsidian workspace memory",
+    "longDescription": "Maintains provenanced Obsidian markdown memory asynchronously in the background from native Codex rollouts and injects compact semantic deltas on each turn.",
+    "developerName": "WIndki",
+    "category": "Productivity",
+    "capabilities": ["Read"],
+    "websiteURL": "https://github.com/WIndki/ARM-Framework-Plugin",
+    "logo": "./assets/icon.svg"
+  }
+}

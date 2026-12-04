@@ -1,5 +1,5 @@
-import type { ArmDaemonClient, HookRegistryLike } from "@arm/core";
-import { NotifyTrajectoryRequestSchema } from "@arm/core";
+import type { ArmDaemonClient, HookRegistryLike } from "@windki/arm-core";
+import { NotifyTrajectoryRequestSchema } from "@windki/arm-core";
 import { z } from "zod";
 
 export const ClaudeHookInputSchema = z.object({

@@ -1,5 +1,5 @@
-import type { HookRegistryLike } from "@arm/core";
-import { NotifyTrajectoryRequestSchema } from "@arm/core";
+import type { HookRegistryLike } from "@windki/arm-core";
+import { NotifyTrajectoryRequestSchema } from "@windki/arm-core";
 import { z } from "zod";
 
 export const HermesHookInputSchema = z.object({

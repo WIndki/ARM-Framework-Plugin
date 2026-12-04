@@ -1,7 +1,10 @@
 import { access, readdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { JsonlTrajectoryReader, type NativeTrajectoryReader } from "@arm/core";
+import {
+  JsonlTrajectoryReader,
+  type NativeTrajectoryReader,
+} from "@windki/arm-core";
 import { z } from "zod";
 import { CodexJsonlNormalizer } from "./normalizer";
 

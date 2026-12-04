@@ -1,5 +1,5 @@
 {
-  "name": "@arm/core",
+  "name": "@windki/arm-core",
   "version": "0.1.0",
   "type": "module",
   "exports": {
@@ -10,7 +10,8 @@
     "./testing": {
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist"
@@ -38,5 +39,14 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WIndki/ARM-Framework-Plugin.git",
+    "directory": "packages/core"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "name": "@arm/cli",
+  "name": "@windki/arm-cli",
   "version": "0.1.0",
   "type": "module",
   "bin": {
@@ -9,7 +9,8 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist"
@@ -20,17 +21,28 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@arm/webui": "workspace:*",
-    "@arm/core": "workspace:*",
-    "@arm/adapter-claude": "workspace:*",
-    "@arm/adapter-codex": "workspace:*",
-    "@arm/adapter-hermes": "workspace:*",
-    "zod": "catalog:"
+    "@windki/arm-webui": "workspace:*",
+    "@windki/arm-core": "workspace:*",
+    "@windki/arm-claude": "workspace:*",
+    "@windki/arm-codex": "workspace:*",
+    "@windki/arm-hermes": "workspace:*",
+    "zod": "catalog:",
+    "@windki/arm-dsh": "workspace:*",
+    "@windki/arm-openclaw": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WIndki/ARM-Framework-Plugin.git",
+    "directory": "packages/cli"
   }
 }

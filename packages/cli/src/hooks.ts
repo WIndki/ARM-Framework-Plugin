@@ -1,7 +1,6 @@
 import type { Readable } from "node:stream";
-import { registerClaudeHooks } from "@arm/adapter-claude";
-import { registerCodexHooks } from "@arm/adapter-codex";
-import { registerHermesHooks } from "@arm/adapter-hermes";
+import { registerClaudeHooks } from "@windki/arm-claude";
+import { registerCodexHooks } from "@windki/arm-codex";
 import {
   type ArmDaemonClient,
   DrainRequestSchema,
@@ -9,7 +8,8 @@ import {
   NotifyTrajectoryRequestSchema,
   PullDeltaRequestSchema,
   readBoundedJsonInput,
-} from "@arm/core";
+} from "@windki/arm-core";
+import { registerHermesHooks } from "@windki/arm-hermes";
 import type { z } from "zod";
 
 export class HookRegistry implements HookRegistryLike {

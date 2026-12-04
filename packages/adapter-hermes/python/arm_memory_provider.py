@@ -26,6 +26,10 @@ class MemoryProvider:
         return self.base_url, self.token
     def _start_daemon(self):
         entrypoint = os.environ.get("ARM_CLI_ENTRYPOINT")
+        if not entrypoint:
+            cfg = pathlib.Path(__file__).with_name("arm_memory_config.json")
+            if cfg.is_file():
+                entrypoint = json.loads(cfg.read_text(encoding="utf-8")).get("cliEntrypoint")
         command = [os.environ.get("ARM_NODE", "node"), entrypoint, "daemon", "start"] if entrypoint else ["arm", "daemon", "start"]
         options = {}
         if os.name == "nt":

@@ -5,11 +5,11 @@ import {
   ProvenanceVerifier,
   StagedMemoryTransaction,
   VerificationErrorCodeSchema,
-} from "@arm/core";
-import { createTempWorkspace } from "@arm/core/testing";
+} from "@windki/arm-core";
+import { createTempWorkspace } from "@windki/arm-core/testing";
 import { describe, expect, it } from "vitest";
 
-describe("@arm/core exports", () => {
+describe("@windki/arm-core exports", () => {
   it("exposes deterministic modules and testing helpers", async () => {
     const workspace = await createTempWorkspace();
     try {
