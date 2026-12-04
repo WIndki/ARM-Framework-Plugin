@@ -19,8 +19,8 @@ export const CodexHookInputSchema = z.object({
   session_id: z.string().min(1).optional(),
   sessionId: z.string().min(1).optional(),
   "thread-id": z.string().min(1).optional(),
-  transcript_path: z.string().min(1).optional(),
-  filename: z.string().min(1).optional(),
+  transcript_path: z.string().min(1).nullish(),
+  filename: z.string().min(1).nullish(),
   sourceId: z.string().min(1).optional(),
   timeoutMs: z.number().int().positive().optional(),
 });

@@ -1,6 +1,6 @@
 {
   "name": "arm-memory",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Asynchronous Reasoner-Memorizer background workspace memory for Codex.",
   "author": {
     "name": "WIndki"

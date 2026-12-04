@@ -326,8 +326,13 @@ export async function runCli(
         print(result);
         return result.valid ? 0 : 1;
       }
-      if (command === "status") print(await runtime.status());
-      else {
+      if (command === "status") {
+        const status = await runtime.status();
+        print({
+          ...status,
+          diagnostics: { ...status.diagnostics, daemonRunning: false },
+        });
+      } else {
         await runtime.drain(timeout);
         print({ ok: true });
       }

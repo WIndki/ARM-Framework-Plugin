@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { ArmDaemonClient, JsonlTrajectoryReader } from "@windki/arm-core";
 import { createTempWorkspace } from "@windki/arm-core/testing";
 import { expect, it } from "vitest";
+import { buildCodexNotifyPayload, CodexHookInputSchema } from "@/hooks";
 import { CodexJsonlNormalizer } from "@/normalizer";
 import { CodexRolloutResolver } from "@/reader";
 
@@ -104,6 +105,36 @@ it("resolves rollouts and evicts a stale cache entry", async () => {
   await workspace.cleanup();
 });
 
+it("accepts null transcript_path and falls back to CodexRolloutResolver", async () => {
+  const workspace = await createTempWorkspace();
+  const codexHome = path.join(workspace.workspaceRoot, ".codex");
+  const directory = path.join(codexHome, "sessions", "2026", "12", "04");
+  const rolloutPath = path.join(directory, "rollout-a-null-path-session.jsonl");
+  await mkdir(directory, { recursive: true });
+  await writeFile(
+    rolloutPath,
+    `${JSON.stringify({ role: "user", text: "hello" })}\n`,
+  );
+  const parsed = CodexHookInputSchema.parse({
+    session_id: "null-path-session",
+    cwd: workspace.workspaceRoot,
+    transcript_path: null,
+    hook_event_name: "Stop",
+  });
+  expect(parsed.transcript_path).toBeNull();
+  const previousCodexHome = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = codexHome;
+  try {
+    const payload = await buildCodexNotifyPayload(parsed);
+    expect(payload.filename).toBe(rolloutPath);
+    expect(payload.workspaceRoot).toBe(workspace.workspaceRoot);
+  } finally {
+    if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previousCodexHome;
+    await workspace.cleanup();
+  }
+});
+
 it("runs the built Codex hooks as real child processes against ArmDaemon", async () => {
   const workspace = await createTempWorkspace();
   const stateRoot = path.join(workspace.workspaceRoot, "global-state");
@@ -118,7 +149,11 @@ it("runs the built Codex hooks as real child processes against ArmDaemon", async
   await mkdir(rolloutDir, { recursive: true });
   await writeFile(configPath, JSON.stringify({ enabled: false }));
   await writeFile(rolloutPath, `${JSON.stringify({ type: "session_meta" })}\n`);
-  async function runHook(event: string, argvPayload?: string) {
+  async function runHook(
+    event: string,
+    argvPayload?: string,
+    extraPayload: Record<string, unknown> = {},
+  ) {
     const child = spawn(
       process.execPath,
       argvPayload === undefined ? [hook, event] : [hook, event, argvPayload],
@@ -145,6 +180,7 @@ it("runs the built Codex hooks as real child processes against ArmDaemon", async
           cwd: workspace.workspaceRoot,
           filename: rolloutPath,
           hook_event_name: event,
+          ...extraPayload,
         }),
       );
     } else {
@@ -156,6 +192,12 @@ it("runs the built Codex hooks as real child processes against ArmDaemon", async
   }
   try {
     expect(await runHook("pull")).toBe("");
+    expect(
+      await runHook("pull", undefined, {
+        transcript_path: null,
+        prompt: "x".repeat(80_000),
+      }),
+    ).toBe("");
     expect(
       await runHook(
         "notify",

@@ -1,6 +1,13 @@
 import { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
-import { accessSync, realpathSync, statSync } from "node:fs";
+import {
+  accessSync,
+  type Dirent,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
@@ -66,6 +73,14 @@ function executableFile(candidate: string): boolean {
   }
 }
 
+function directoryExists(candidate: string): boolean {
+  try {
+    return statSync(candidate).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 function jsBinaryTarget(candidate: string): string | undefined {
   if (!executableFile(candidate)) return undefined;
   try {
@@ -89,17 +104,109 @@ function cliBinFromNodeModules(baseDir: string): string {
   );
 }
 
+const SHIM_PATTERN =
+  /(["'])([^"'`\r\n]*@windki[/\\]arm-cli[/\\]dist[/\\]bin\.js)\1|([^\s"'`<>|;&]+@windki[/\\]arm-cli[/\\]dist[/\\]bin\.js)/giu;
+const SHIM_BASE_PATTERN =
+  /%~dp0(?:[/\\])?|%dp0%(?:[/\\])?|\$\{basedir\}(?:[/\\])?|\$basedir(?:[/\\])?/giu;
+
+function parseShimEntrypoint(shimPath: string): string | undefined {
+  if (!executableFile(shimPath)) return undefined;
+  try {
+    if (statSync(shimPath).size > 8192) return undefined;
+    const content = readFileSync(shimPath, "utf8");
+    const shimDir = path.dirname(shimPath);
+    for (const match of content.matchAll(SHIM_PATTERN)) {
+      const rawToken = match[2] ?? match[3];
+      if (!rawToken) continue;
+      const expanded = rawToken.replace(
+        SHIM_BASE_PATTERN,
+        `${shimDir}${path.sep}`,
+      );
+      const normalized = expanded.replaceAll(/[\\/]/gu, path.sep);
+      const resolved = path.resolve(shimDir, normalized);
+      if (executableFile(resolved)) return resolved;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function scanGlobalRoot(rootDir: string): string | undefined {
+  const direct = [
+    path.join(rootDir, "@windki", "arm-cli", "dist", "bin.js"),
+    cliBinFromNodeModules(rootDir),
+  ];
+  for (const candidate of direct) {
+    if (executableFile(candidate)) return candidate;
+  }
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return undefined;
+  }
+  // pnpm v10/v11 将全局包放在带哈希的子目录内，按修改时间优先选择最新版本。
+  const matched: Array<{ path: string; mtimeMs: number }> = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+    const candidate = cliBinFromNodeModules(path.join(rootDir, entry.name));
+    if (!executableFile(candidate)) continue;
+    try {
+      matched.push({ path: candidate, mtimeMs: statSync(candidate).mtimeMs });
+    } catch {
+      // 忽略并发清理导致的失效候选。
+    }
+  }
+  matched.sort((left, right) => right.mtimeMs - left.mtimeMs);
+  return matched[0]?.path;
+}
+
+function scanPnpmHome(pnpmHome: string): string | undefined {
+  const legacy = cliBinFromNodeModules(path.join(pnpmHome, "global", "5"));
+  if (executableFile(legacy)) return legacy;
+  const globalDir = path.join(pnpmHome, "global");
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(globalDir, { withFileTypes: true });
+  } catch {
+    return undefined;
+  }
+  const versionRank = (name: string): number => {
+    const parsed = /^v(\d+)$/iu.exec(name);
+    return parsed?.[1] ? Number(parsed[1]) : -1;
+  };
+  const subdirs = entries
+    .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
+    .sort((left, right) => versionRank(right.name) - versionRank(left.name));
+  for (const entry of subdirs) {
+    const found = scanGlobalRoot(path.join(globalDir, entry.name));
+    if (found) return found;
+  }
+  return undefined;
+}
+
 function probeGlobalRoot(manager: "pnpm" | "npm"): string | undefined {
   try {
-    const output = (
+    const output =
       process.platform === "win32"
         ? execFileSync("cmd.exe", ["/d", "/c", `${manager} root -g`], {
             encoding: "utf8",
             windowsHide: true,
           })
-        : execFileSync(manager, ["root", "-g"], { encoding: "utf8" })
-    ).trim();
-    return output || undefined;
+        : execFileSync(manager, ["root", "-g"], { encoding: "utf8" });
+    const lines = output
+      .split(/\r?\n/u)
+      .map((line) => line.trim())
+      .filter(
+        (line) =>
+          line.length > 0 && !/^(?:\[?WARN\]?|npm\s+warn)\b/iu.test(line),
+      );
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+      const candidate = lines[index];
+      if (candidate && directoryExists(candidate)) return candidate;
+    }
+    return undefined;
   } catch {
     return undefined;
   }
@@ -107,9 +214,11 @@ function probeGlobalRoot(manager: "pnpm" | "npm"): string | undefined {
 
 export function resolveArmCliEntrypoint(
   pluginRoot: string,
-  configured = process.env.ARM_CLI_ENTRYPOINT,
+  configured?: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): string {
-  if (configured) return path.resolve(configured);
+  const explicit = configured ?? env.ARM_CLI_ENTRYPOINT;
+  if (explicit) return path.resolve(explicit);
   const monorepo = path.resolve(pluginRoot, "../../cli/dist/bin.js");
   if (executableFile(monorepo)) return monorepo;
 
@@ -121,64 +230,69 @@ export function resolveArmCliEntrypoint(
     if (parent === cursor) break;
     cursor = parent;
   }
-  candidates.push(
-    cliBinFromNodeModules(process.cwd()),
-    path.join(
-      os.homedir(),
-      "AppData",
-      "Roaming",
-      "npm",
-      "node_modules",
-      "@windki",
-      "arm-cli",
-      "dist",
-      "bin.js",
-    ),
-    path.join(
-      os.homedir(),
-      ".npm-global",
-      "lib",
-      "node_modules",
-      "@windki",
-      "arm-cli",
-      "dist",
-      "bin.js",
-    ),
-    path.join(
-      process.env.PNPM_HOME ?? os.homedir(),
-      "global",
-      "5",
-      "node_modules",
-      "@windki",
-      "arm-cli",
-      "dist",
-      "bin.js",
-    ),
-  );
-  for (const directory of (process.env.PATH ?? "").split(path.delimiter)) {
-    if (!directory) continue;
-    candidates.push(cliBinFromNodeModules(directory));
-    candidates.push(cliBinFromNodeModules(path.resolve(directory, "..")));
-    if (process.platform !== "win32") {
-      // 仅接受真实指向 JS 入口的符号链接，禁止将 shell 包装脚本传给 node。
-      const target = jsBinaryTarget(path.join(directory, "arm"));
-      if (target) candidates.push(target);
-    }
-  }
+  candidates.push(cliBinFromNodeModules(process.cwd()));
   for (const candidate of candidates) {
     if (executableFile(candidate)) return candidate;
   }
+
+  const seenDirs = new Set<string>();
+  const pathDirs = (env.PATH ?? env.Path ?? "").split(path.delimiter);
+  for (const directory of pathDirs) {
+    if (!directory) continue;
+    const normalizedDir = path.resolve(directory);
+    if (seenDirs.has(normalizedDir)) continue;
+    seenDirs.add(normalizedDir);
+    const fromPath = [
+      cliBinFromNodeModules(normalizedDir),
+      cliBinFromNodeModules(path.resolve(normalizedDir, "..")),
+    ];
+    for (const candidate of fromPath) {
+      if (executableFile(candidate)) return candidate;
+    }
+    const shims = [
+      parseShimEntrypoint(path.join(normalizedDir, "arm.cmd")),
+      parseShimEntrypoint(path.join(normalizedDir, "arm.ps1")),
+      jsBinaryTarget(path.join(normalizedDir, "arm")),
+      parseShimEntrypoint(path.join(normalizedDir, "arm")),
+    ];
+    for (const candidate of shims) {
+      if (candidate) return candidate;
+    }
+  }
+
+  const homeDir = env.HOME || env.USERPROFILE || os.homedir();
+  const appData = env.APPDATA || path.join(homeDir, "AppData", "Roaming");
+  const localAppData =
+    env.LOCALAPPDATA || path.join(homeDir, "AppData", "Local");
+  const npmGlobals = [
+    cliBinFromNodeModules(path.join(appData, "npm")),
+    cliBinFromNodeModules(path.join(homeDir, ".npm-global", "lib")),
+  ];
+  for (const candidate of npmGlobals) {
+    if (executableFile(candidate)) return candidate;
+  }
+
+  const pnpmHomes = [
+    env.PNPM_HOME,
+    path.join(localAppData, "pnpm"),
+    path.join(homeDir, ".local", "share", "pnpm"),
+    path.join(homeDir, "Library", "pnpm"),
+  ];
+  const seenPnpm = new Set<string>();
+  for (const pnpmHome of pnpmHomes) {
+    if (!pnpmHome) continue;
+    const resolvedPnpm = path.resolve(pnpmHome);
+    if (seenPnpm.has(resolvedPnpm)) continue;
+    seenPnpm.add(resolvedPnpm);
+    const found = scanPnpmHome(resolvedPnpm);
+    if (found) return found;
+  }
+
   for (const manager of ["pnpm", "npm"] as const) {
     const globalRoot = probeGlobalRoot(manager);
     if (!globalRoot) continue;
-    const globalEntrypoint = path.join(
-      globalRoot,
-      "@windki",
-      "arm-cli",
-      "dist",
-      "bin.js",
-    );
-    if (executableFile(globalEntrypoint)) return globalEntrypoint;
+    const found = scanGlobalRoot(globalRoot);
+    if (found) return found;
   }
   throw new Error("Could not resolve the arm CLI entrypoint");
 }

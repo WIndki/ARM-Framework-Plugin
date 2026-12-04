@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { WorkspaceSchedulerStateSchema } from "@/types/domain";
-import { TelemetryRecordSchema } from "./telemetry";
+import { RuntimeDiagnosticsSchema, TelemetryRecordSchema } from "./telemetry";
 
 const name = z.string().trim().min(1);
 const session = z.string().regex(/^[A-Za-z0-9_-]+$/u);
@@ -42,6 +42,7 @@ export const TelemetryResponseSchema = z.strictObject({
 export const RuntimeStatusSchema = WorkspaceSchedulerStateSchema.safeExtend({
   enabled: z.boolean(),
   busy: z.boolean(),
+  diagnostics: RuntimeDiagnosticsSchema,
 });
 export type RuntimeStatus = z.infer<typeof RuntimeStatusSchema>;
 export type DaemonInfo = z.infer<typeof DaemonInfoSchema>;

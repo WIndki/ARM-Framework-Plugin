@@ -1,6 +1,6 @@
 {
   "name": "arm-memory-plugin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Asynchronous Reasoner--Memorizer (ARM) TypeScript plugin for long-horizon agent harnesses.",

@@ -3,10 +3,22 @@ import path from "node:path";
 import { z } from "zod";
 import { readOptionalText, writeTextAtomic } from "@/fs/fs-utils";
 
+export const ReasoningEffortSchema = z.enum([
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "default",
+]);
+export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
+
 const fields = z.strictObject({
   enabled: z.boolean(),
   memorizerProvider: z.enum(["openai", "anthropic", "openai-compatible"]),
   memorizerModel: z.string().trim().min(1),
+  // 默认关闭/最低推理思考以加速后台记忆生成并降低 token 成本。
+  reasoningEffort: ReasoningEffortSchema,
   baseUrl: z.url({ protocol: /^https?$/ }).optional(),
   apiKey: z.string().trim().min(1).optional(),
   apiKeyEnv: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
@@ -24,6 +36,7 @@ export const ArmConfigSchema = ArmConfigOverridesSchema.transform(
     enabled: config.enabled ?? true,
     memorizerProvider: config.memorizerProvider ?? "openai",
     memorizerModel: config.memorizerModel ?? "gpt-5.4-mini",
+    reasoningEffort: config.reasoningEffort ?? "none",
     apiKeyEnv: config.apiKeyEnv ?? "OPENAI_API_KEY",
     memoryScope: config.memoryScope ?? "workspace",
     maxDeltaChars: config.maxDeltaChars ?? 6000,

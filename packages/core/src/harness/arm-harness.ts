@@ -30,6 +30,22 @@ export function memoryVersion(content: string): number {
   return z.int().nonnegative().parse(matter(content).data.version);
 }
 
+// 每次真实批次提交时把当前 sourceId 纳入 frontmatter.trajectory，消除空模板先验误导。
+function mergeTrajectoryFrontmatter(
+  existing: unknown,
+  sourceId: string,
+): string | string[] {
+  if (typeof existing === "string" && existing.length > 0)
+    return existing === sourceId ? existing : [existing, sourceId];
+  if (Array.isArray(existing)) {
+    const valid = existing.filter(
+      (item): item is string => typeof item === "string" && item.length > 0,
+    );
+    return valid.includes(sourceId) ? valid : [...valid, sourceId];
+  }
+  return [sourceId];
+}
+
 export class ArmHarness {
   readonly verifier: ProvenanceVerifier;
 
@@ -128,6 +144,10 @@ export class ArmHarness {
           const activeContent = matter.stringify(parsed.content, {
             ...parsed.data,
             version: nextVersion,
+            trajectory: mergeTrajectoryFrontmatter(
+              parsed.data.trajectory,
+              input.sourceId,
+            ),
           });
           await input.commit(
             { ...staged, activeContent },

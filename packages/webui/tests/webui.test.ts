@@ -9,7 +9,6 @@ import {
 } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import path from "node:path";
-import { Script } from "node:vm";
 import {
   ArmDaemon,
   ObsidianVault,
@@ -101,9 +100,26 @@ it("serves the local explorer, masks config, reads runtime data and confines ima
     const page = await fetch(base);
     expect(page.status).toBe(200);
     const pageHtml = await page.text();
-    expect(pageHtml).toContain("Memory Vault");
-    expect(pageHtml).toContain('<div id="changelog"></div>');
-    expect(pageHtml).not.toContain('<pre id="changelog">');
+    expect(pageHtml).toContain("<title>ARM Memory</title>");
+    expect(pageHtml).toContain('name="arm-workspace"');
+    expect(page.headers.get("content-security-policy")).toBe(
+      "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'",
+    );
+    const script = pageHtml.match(/src="(\/assets\/[^"\s]+\.js)"/u)?.[1];
+    const stylesheet = pageHtml.match(/href="(\/assets\/[^"\s]+\.css)"/u)?.[1];
+    if (!script || !stylesheet)
+      throw new Error("Missing Vite production assets");
+    for (const [filename, contentType] of [
+      [script, "text/javascript; charset=utf-8"],
+      [stylesheet, "text/css; charset=utf-8"],
+    ] as const) {
+      const asset = await fetch(new URL(filename, base));
+      expect(asset.status).toBe(200);
+      expect(asset.headers.get("content-type")).toBe(contentType);
+      expect(asset.headers.get("cache-control")).toBe("no-store");
+      expect(asset.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(await asset.text()).not.toHaveLength(0);
+    }
     const invalidHostStatus = await new Promise<number>((resolve, reject) => {
       const request = httpRequest(base, {
         headers: { host: "example.invalid:" + server.port },
@@ -116,13 +132,13 @@ it("serves the local explorer, masks config, reads runtime data and confines ima
       request.end();
     });
     expect(invalidHostStatus).toBe(400);
-    expect((await fetch(base + "/styles.css")).status).toBe(200);
+    expect((await fetch(base + "/assets/missing.js")).status).toBe(404);
+    expect((await fetch(base + "/assets/%2e%2e%2findex.html")).status).toBe(
+      400,
+    );
+    expect((await fetch(base + "/assets%5Cindex.html")).status).toBe(400);
     expect((await fetch(base + "/unknown")).status).toBe(404);
     expect((await fetch(base + "/api/unknown")).status).toBe(404);
-    const clientScript = await (await fetch(`${base}/app.js`)).text();
-    expect(clientScript).toContain("textContent");
-    expect(clientScript).not.toContain("innerHTML");
-    expect(() => new Script(clientScript)).not.toThrow();
     const query = new URLSearchParams({ workspace: workspace.workspaceRoot });
     const configResponse = await fetch(`${base}/api/config?${query}`);
     const config = await configResponse.json();
@@ -198,6 +214,7 @@ it("serves the local explorer, masks config, reads runtime data and confines ima
         workspaceRoot: workspace.workspaceRoot,
         overrides: {
           enabled: false,
+          reasoningEffort: "low",
           maxDeltaChars: 1234,
           baseUrl: "http://127.0.0.1:1/v1",
         },
@@ -222,7 +239,7 @@ it("serves the local explorer, masks config, reads runtime data and confines ima
     expect(workspaceConfig).not.toHaveProperty("maxDeltaChars");
     const inherited = await fetch(base + "/api/config");
     expect(await inherited.json()).toMatchObject({
-      effective: { maxDeltaChars: 6000 },
+      effective: { maxDeltaChars: 6000, reasoningEffort: "low" },
     });
     await fetch(`${base}/api/config`, {
       method: "PUT",
@@ -455,6 +472,11 @@ it("requires sessions for session-scoped operations and keeps offline status rea
       committedVersion: 0,
       cursors: {},
       syncCursors: {},
+      diagnostics: {
+        daemonRunning: false,
+        hookEventsSeen: 0,
+        hint: expect.stringContaining("No host hook events received yet"),
+      },
     });
     await expect(
       lstat(path.join(freshWorkspace, ".arm")),
@@ -465,13 +487,72 @@ it("requires sessions for session-scoped operations and keeps offline status rea
     expect((await fetch(base + "/api/status")).status).toBe(400);
     const onlineStatus = await fetch(base + "/api/status?" + freshQuery);
     expect(onlineStatus.status).toBe(200);
-    expect(await onlineStatus.json()).toMatchObject({ committedVersion: 0 });
+    expect(await onlineStatus.json()).toMatchObject({
+      committedVersion: 0,
+      diagnostics: { daemonRunning: true, hookEventsSeen: 0 },
+    });
     await expect(
       lstat(path.join(freshWorkspace, ".arm")),
     ).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
     await server.close();
     await daemon.stop();
+    await workspace.cleanup();
+  }
+});
+
+it("tests unsaved settings in their selected scope without writing configuration", async () => {
+  const workspace = await createTempWorkspace();
+  const stateRoot = path.join(workspace.workspaceRoot, "global-state");
+  const configDirectory = path.join(workspace.workspaceRoot, ".arm");
+  const workspaceConfig = path.join(configDirectory, "config.json");
+  const globalConfig = path.join(stateRoot, "config.json");
+  const global = JSON.stringify({
+    memorizerProvider: "openai-compatible",
+    baseUrl: "http://127.0.0.1:1",
+  });
+  const local = JSON.stringify({ memorizerProvider: "anthropic" });
+  const server = new ArmWebUiServer({
+    workspaceRoot: workspace.workspaceRoot,
+    stateRoot,
+    port: 0,
+  });
+  try {
+    await mkdir(stateRoot, { recursive: true });
+    await mkdir(configDirectory, { recursive: true });
+    await writeFile(globalConfig, global);
+    await writeFile(workspaceConfig, local);
+    const url = new URL("/api/config/test-connection", await server.start());
+    const request = async (
+      scope: "global" | "workspace",
+      clearKeys: string[],
+    ) => {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          scope,
+          clearKeys,
+          overrides: { apiKeyEnv: "ARM_WEBUI_TEST_MISSING_KEY" },
+        }),
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect(await request("global", ["baseUrl"])).toMatchObject({
+      ok: false,
+      provider: "openai-compatible",
+      message: "baseUrl is required for openai-compatible",
+    });
+    expect(await request("workspace", ["memorizerProvider"])).toMatchObject({
+      ok: false,
+      provider: "openai-compatible",
+      message: expect.stringContaining("Missing API key"),
+    });
+    expect(await readFile(globalConfig, "utf8")).toBe(global);
+    expect(await readFile(workspaceConfig, "utf8")).toBe(local);
+  } finally {
+    await server.close();
     await workspace.cleanup();
   }
 });

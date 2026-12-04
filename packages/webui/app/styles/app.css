@@ -1,0 +1,377 @@
+@import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  color-scheme: light;
+  --surface-page: #f5f7f7;
+  --surface-card: #fff;
+  --surface-subtle: #ecf1f1;
+  --border-subtle: #dbe3e3;
+  --ink-primary: #152627;
+  --ink-muted: #506567;
+  --brand: #0f766e;
+  --brand-accent: #14b8a6;
+  --active: #16694d;
+  --superseded: #425d8b;
+  --stale: #8a5506;
+  --contradicted: #a33546;
+  --downgraded: #674396;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-page: #11191b;
+  --surface-card: #192427;
+  --surface-subtle: #202e32;
+  --border-subtle: #334447;
+  --ink-primary: #edf7f5;
+  --ink-muted: #a2b7ba;
+  --brand: #64d8c7;
+  --active: #6ed7a7;
+  --superseded: #a4bdf1;
+  --stale: #efbe72;
+  --contradicted: #f294a5;
+  --downgraded: #c9aaf1;
+}
+
+@theme inline {
+  --color-page: var(--surface-page);
+  --color-card: var(--surface-card);
+  --color-subtle: var(--surface-subtle);
+  --color-line: var(--border-subtle);
+  --color-ink: var(--ink-primary);
+  --color-muted: var(--ink-muted);
+  --color-brand: var(--brand);
+  --color-danger: var(--contradicted);
+  --color-danger-soft: color-mix(in srgb, var(--contradicted) 12%, transparent);
+  --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    @apply min-h-screen bg-page font-sans text-ink antialiased;
+    scrollbar-color: var(--border-subtle) transparent;
+    scrollbar-width: thin;
+  }
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 3px;
+  }
+  button:enabled {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .ui-button {
+    @apply inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-line bg-card px-3 text-sm font-medium transition-colors duration-150;
+  }
+  .ui-button:hover:enabled,
+  .ui-button[data-variant="ghost"]:hover:enabled {
+    @apply bg-subtle;
+  }
+  .ui-button[data-size="sm"] {
+    @apply min-h-8 px-2 text-xs;
+  }
+  .ui-button[data-variant="primary"] {
+    @apply border-transparent bg-brand text-page;
+  }
+  .ui-button[data-variant="primary"]:hover:enabled {
+    @apply bg-brand brightness-95;
+  }
+  .ui-button[data-variant="danger"] {
+    @apply border-transparent bg-danger-soft text-danger;
+  }
+  .ui-button[data-variant="ghost"] {
+    @apply border-transparent bg-transparent;
+  }
+  .ui-button:disabled {
+    @apply opacity-50;
+  }
+  .ui-card {
+    @apply min-w-0 rounded-xl border border-line bg-card shadow-xs;
+  }
+  .ui-badge,
+  .ui-medallion,
+  .ui-toast {
+    --tone: var(--brand);
+  }
+  [data-tone="neutral"] {
+    --tone: var(--ink-muted);
+  }
+  [data-tone="active"],
+  [data-tone="success"] {
+    --tone: var(--active);
+  }
+  [data-tone="superseded"] {
+    --tone: var(--superseded);
+  }
+  [data-tone="stale"] {
+    --tone: var(--stale);
+  }
+  [data-tone="contradicted"],
+  [data-tone="error"] {
+    --tone: var(--contradicted);
+  }
+  [data-tone="downgraded"] {
+    --tone: var(--downgraded);
+  }
+  .ui-badge,
+  .ui-medallion {
+    color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 12%, transparent);
+  }
+  .ui-badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs leading-none font-medium whitespace-nowrap;
+  }
+  .ui-medallion {
+    @apply inline-grid size-10 shrink-0 place-items-center rounded-xl;
+  }
+  .ui-chip {
+    @apply inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-subtle px-1.5 py-0.5 align-baseline text-xs wrap-anywhere text-brand;
+  }
+  :is(button, a).ui-chip:hover {
+    @apply border-brand;
+  }
+  .ui-chip svg {
+    @apply shrink-0;
+  }
+  .ui-tabs {
+    @apply inline-flex max-w-full flex-wrap gap-1 rounded-lg border border-line bg-subtle p-1;
+  }
+  .ui-tabs button {
+    @apply flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium text-muted transition-colors;
+  }
+  .ui-tabs button[aria-pressed="true"] {
+    @apply bg-card text-brand shadow-xs;
+  }
+  .ui-search {
+    @apply flex w-full min-w-60 items-center gap-2 rounded-lg border border-line bg-card px-3 py-1 text-muted;
+  }
+  .ui-search:focus-within {
+    @apply border-brand;
+  }
+  .ui-search input {
+    @apply min-h-7 min-w-0 flex-1 bg-transparent text-sm text-ink outline-none;
+  }
+  .ui-drawer {
+    @apply fixed inset-y-0 right-0 left-auto m-0 h-full max-h-full w-full max-w-lg border-l border-line bg-card p-0 text-ink shadow-xl;
+  }
+  .ui-drawer[open] {
+    @apply flex flex-col;
+    animation: drawer-in 160ms ease-out;
+  }
+  .ui-drawer::backdrop {
+    background: #0b1a2080;
+  }
+  .ui-toasts {
+    @apply pointer-events-none fixed right-4 bottom-4 z-50 grid max-w-[calc(100%-2rem)] gap-2;
+  }
+  .ui-toast {
+    @apply pointer-events-auto flex items-center gap-3 rounded-lg border border-line bg-card px-3 py-2 text-sm shadow-lg;
+  }
+  .ui-toast > svg {
+    color: var(--tone);
+  }
+  .ui-table {
+    @apply w-full border-collapse text-left text-sm;
+  }
+  .ui-table th,
+  .ui-table td {
+    @apply border-b border-line px-4 py-3;
+  }
+  .ui-table th {
+    @apply bg-subtle text-xs font-semibold whitespace-nowrap text-muted;
+  }
+  .ui-table th button {
+    @apply flex items-center gap-2;
+  }
+  .ui-table [data-clickable="true"] {
+    @apply cursor-pointer transition-colors hover:bg-subtle;
+  }
+  .ui-image {
+    @apply grid w-40 gap-2 rounded-lg border border-line bg-subtle p-2 text-xs wrap-anywhere text-muted hover:border-brand;
+  }
+  .ui-image img {
+    @apply aspect-video w-full rounded object-contain;
+  }
+  .ui-image span {
+    @apply flex items-center gap-1;
+  }
+  .ui-progress {
+    @apply h-2 w-full overflow-hidden rounded-full;
+    appearance: none;
+    accent-color: var(--brand);
+  }
+  .ui-progress::-webkit-progress-bar {
+    background: var(--surface-subtle);
+  }
+  .ui-progress::-webkit-progress-value,
+  .ui-progress::-moz-progress-bar {
+    background: var(--brand);
+  }
+  .arm-markdown {
+    @apply space-y-2 text-sm leading-relaxed wrap-anywhere;
+  }
+  .arm-markdown code {
+    @apply rounded bg-subtle px-1.5 py-0.5 font-mono text-xs;
+  }
+  .arm-markdown pre {
+    @apply overflow-x-auto rounded-md bg-subtle p-3;
+  }
+  .arm-markdown del {
+    @apply text-muted;
+  }
+  .ui-graph,
+  .ui-trend {
+    @apply block w-full;
+  }
+  .ui-graph rect {
+    fill: var(--surface-subtle);
+    stroke: var(--border-subtle);
+  }
+  .ui-graph a:is(:hover, :focus-visible) rect {
+    stroke: var(--brand);
+  }
+  .ui-graph text {
+    fill: var(--ink-primary);
+    font-size: 12px;
+  }
+  .ui-graph path,
+  .chart-baseline {
+    fill: none;
+    stroke: var(--border-subtle);
+  }
+  .chart-line {
+    fill: none;
+    stroke: var(--brand);
+    stroke-width: 2;
+  }
+  .chart-area {
+    fill: color-mix(in srgb, var(--brand) 14%, transparent);
+  }
+  .chart-dot,
+  .chart-input {
+    fill: var(--brand);
+  }
+  .chart-cached {
+    fill: var(--brand-accent);
+  }
+  .chart-output {
+    fill: var(--superseded);
+  }
+  .chart-reasoning {
+    fill: var(--downgraded);
+  }
+  .chart-hit {
+    fill: transparent;
+  }
+  .chart-hit:hover {
+    fill: color-mix(in srgb, var(--brand) 8%, transparent);
+  }
+  .console-shell {
+    @apply min-h-screen;
+  }
+  .console-sidebar {
+    @apply sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r border-line bg-card px-3 py-5 lg:flex;
+  }
+  .console-nav {
+    @apply flex min-h-10 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-medium text-muted;
+  }
+  .console-nav svg {
+    @apply shrink-0;
+  }
+  .console-nav:hover,
+  .console-nav[aria-current="page"] {
+    @apply bg-subtle text-ink;
+  }
+  .console-nav[aria-current="page"] {
+    @apply text-brand;
+  }
+  .console-topbar {
+    @apply sticky top-0 z-10 flex min-h-15 flex-wrap items-center gap-2 border-b border-line bg-card px-4 py-2 sm:px-6;
+  }
+  .console-scope {
+    @apply order-last grid w-full min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] items-center gap-2 md:order-0 md:flex-1;
+  }
+  .console-scope-field {
+    @apply flex min-w-0 items-center gap-2 rounded-md border border-line bg-page px-2 text-muted;
+  }
+  .console-scope-field svg {
+    @apply shrink-0;
+  }
+  .console-scope-field input {
+    @apply min-h-8 w-full min-w-0 bg-transparent text-xs text-ink;
+  }
+  .console-vault {
+    @apply grid min-w-0 gap-5 xl:grid-cols-[15rem_minmax(0,1fr)];
+  }
+  .console-field {
+    @apply grid min-w-0 content-start gap-1.5 text-sm;
+  }
+  .console-field > span {
+    @apply font-medium;
+  }
+  .console-field :is(input, select) {
+    @apply min-h-9 w-full min-w-0 rounded-md border border-line bg-card px-2 text-ink placeholder:text-muted;
+  }
+  .console-code {
+    @apply max-h-144 overflow-auto rounded-lg border border-line bg-subtle p-4 font-mono text-xs leading-relaxed;
+  }
+  .console-memory-block[data-selected="true"] {
+    @apply rounded-xl ring-2 ring-brand;
+  }
+  .console-timeline {
+    @apply border-l-2 border-line pl-4 sm:pl-6;
+  }
+  .console-section-title,
+  .console-summary {
+    @apply flex items-center gap-2 font-semibold;
+  }
+  .console-summary {
+    @apply w-fit cursor-pointer;
+  }
+  .console-summary::after {
+    content: "+";
+  }
+  details[open] > .console-summary::after {
+    content: "−";
+  }
+  .console-command {
+    @apply grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md bg-subtle p-2;
+  }
+  .console-advanced {
+    @apply border-y border-line py-4;
+  }
+  @media (width >= 64rem) {
+    .console-shell {
+      @apply grid grid-cols-[14rem_minmax(0,1fr)];
+    }
+    .console-shell[data-rail="true"] {
+      @apply grid-cols-[4rem_minmax(0,1fr)];
+    }
+    .console-shell[data-rail="true"] .console-nav {
+      @apply justify-center;
+    }
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-drawer[open],
+  .ui-button .animate-spin {
+    animation: none;
+  }
+  .ui-button,
+  .ui-tabs button {
+    transition: none;
+  }
+}

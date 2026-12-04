@@ -36,9 +36,9 @@ export interface ArchiveStats {
 }
 
 const sessionIdSchema = z.string().regex(/^[A-Za-z0-9_-]+$/);
-const activeTemplate = (trajectory: string) =>
+const activeTemplate = (trajectory?: string) =>
   "---\nversion: 0\nstatus: active\ntrajectory: " +
-  JSON.stringify(trajectory) +
+  (trajectory === undefined ? "[]" : JSON.stringify(trajectory)) +
   "\n---\n\n## Episodic\n\n## Semantic\n";
 
 function stripWikilinkSuffix(target: string): string {
@@ -82,8 +82,8 @@ export class ObsidianVault {
     return path.join(this.memoryDirectory, "memories.md");
   }
 
-  async initialize(trajectory = "transcript.jsonl"): Promise<string> {
-    z.string().min(1).parse(trajectory);
+  async initialize(trajectory?: string): Promise<string> {
+    z.string().min(1).optional().parse(trajectory);
     await mkdir(this.memoryDirectory, { recursive: true });
     try {
       await writeFile(this.activeFilename, activeTemplate(trajectory), {

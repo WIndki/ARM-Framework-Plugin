@@ -16,7 +16,7 @@ import { AsyncScheduler } from "./async-scheduler";
 import { DeltaSynchronizer } from "./delta-synchronizer";
 import { SemanticChangelog } from "./semantic-changelog";
 import { StateStore } from "./state-store";
-import { TelemetryCollector } from "./telemetry";
+import { summarizeRuntimeDiagnostics, TelemetryCollector } from "./telemetry";
 
 export interface ArmRuntimeOptions {
   workspaceRoot: string;
@@ -139,10 +139,21 @@ export class ArmRuntime {
   }
 
   async status() {
+    const [state, records] = await Promise.all([
+      this.store.readReadonly(),
+      this.collector.readReadonly(),
+    ]);
+    const busy = this.scheduler.busy;
     return {
       enabled: this.config.enabled,
-      busy: this.scheduler.busy,
-      ...(await this.store.readReadonly()),
+      busy,
+      ...state,
+      diagnostics: summarizeRuntimeDiagnostics({
+        enabled: this.config.enabled,
+        busy,
+        state,
+        records,
+      }),
     };
   }
 

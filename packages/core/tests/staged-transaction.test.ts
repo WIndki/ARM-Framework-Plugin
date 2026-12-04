@@ -106,4 +106,69 @@ describe("StagedMemoryTransaction", () => {
       staged.activeContent,
     );
   });
+
+  it("normalizes workspace-relative targetFile, bare context lines and hunk counts, and accepts unifiedDiff strings", async () => {
+    const current = await createTempWorkspace();
+    workspaces.push(current);
+    await current.vault.initialize();
+    const committed = await current.vault.readSnapshot();
+    const transaction = new StagedMemoryTransaction(current.vault, committed);
+
+    const hunksApplied = await transaction.applyPatch({
+      targetFile: ".arm/memories.md",
+      mode: "patch",
+      hunks: [
+        {
+          oldStart: 7,
+          oldLines: 99,
+          newStart: 7,
+          newLines: 99,
+          lines: [
+            " ## Episodic",
+            "",
+            "+First event (src:L1) ^e1",
+            " ## Semantic",
+          ],
+        },
+      ],
+    });
+    expect(hunksApplied.activeContent).toContain("First event (src:L1) ^e1");
+
+    const updated = hunksApplied.activeContent.replace(
+      "## Semantic",
+      "## Semantic\n\nFact one （来源：[[#^e1]]） ^s1",
+    );
+    const unifiedDiff = [
+      "--- memories.md",
+      "+++ memories.md",
+      "@@ -8,2 +8,4 @@",
+      " ",
+      " ## Semantic",
+      "+",
+      "+Fact one （来源：[[#^e1]]） ^s1",
+      "",
+    ].join("\n");
+    const unifiedApplied = await transaction.applyPatch({
+      targetFile: "memories.md",
+      mode: "patch",
+      unifiedDiff,
+    });
+    expect(unifiedApplied.activeContent).toBe(updated);
+
+    await expect(
+      transaction.applyPatch({
+        targetFile: "memories.md",
+        mode: "patch",
+        hunks: [
+          {
+            oldStart: 1,
+            oldLines: 1,
+            newStart: 1,
+            newLines: 1,
+            lines: [" ## NonExistentContext", "+Added"],
+          },
+        ],
+      }),
+    ).rejects.toThrow("Patch did not apply a memory change");
+  });
 });

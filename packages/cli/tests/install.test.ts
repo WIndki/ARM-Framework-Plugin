@@ -87,8 +87,8 @@ it("supports dry-run, idempotent install, user-config preservation and uninstall
       if (destDir) {
         const name =
           commands.filter((item) => item.args.includes("pack")).length % 2 === 1
-            ? "windki-arm-core-0.1.0.tgz"
-            : "windki-arm-dsh-0.1.0.tgz";
+            ? "windki-arm-core-0.1.1.tgz"
+            : "windki-arm-dsh-0.1.1.tgz";
         await writeFile(path.join(destDir, name), cwdPkg);
       }
       return { exitCode: 0, stdout: "", stderr: "" };
@@ -209,7 +209,7 @@ it("supports dry-run, idempotent install, user-config preservation and uninstall
       (dshWorkspace.overrides as Record<string, string> | undefined)?.[
         "@windki/arm-core"
       ],
-    ).toMatch(/^file:.*windki-arm-core-0\.1\.0\.tgz$/);
+    ).toMatch(/^file:.*windki-arm-core-0\.1\.1\.tgz$/);
     expect(
       await readFile(
         path.join(dshHome, "profiles", "desktop", "cordis.patch.yml"),

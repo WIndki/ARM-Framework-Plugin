@@ -1,4 +1,10 @@
-import { applyPatch } from "diff";
+import path from "node:path";
+import {
+  applyPatch,
+  parsePatch,
+  type StructuredPatch,
+  type StructuredPatchHunk,
+} from "diff";
 import matter from "gray-matter";
 import { z } from "zod";
 import { parseMemoryDocument } from "./memory-document";
@@ -9,12 +15,26 @@ const hunkSchema = z.strictObject({
   oldLines: z.int().nonnegative(),
   newStart: z.int().nonnegative(),
   newLines: z.int().nonnegative(),
-  lines: z.array(z.string()),
+  lines: z
+    .array(z.string())
+    .describe(
+      "Diff lines starting with ' ' (unchanged context), '-' (removed), or '+' (added).",
+    ),
 });
 
 const patchInputSchema = z.strictObject({
-  targetFile: z.string().min(1),
+  targetFile: z
+    .string()
+    .min(1)
+    .describe("Active memory file to edit; pass 'memories.md'."),
   mode: z.literal("patch"),
+  unifiedDiff: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Standard unified diff string (with @@ hunk headers) modifying localized lines of memories.md.",
+    ),
   patch: z
     .strictObject({
       oldFileName: z.string(),
@@ -23,12 +43,22 @@ const patchInputSchema = z.strictObject({
       newHeader: z.string().optional(),
       hunks: z.array(hunkSchema).min(1),
     })
-    .optional(),
-  hunks: z.array(hunkSchema).min(1).optional(),
+    .optional()
+    .describe(
+      "Structured unified diff patch; keep oldHeader/newHeader empty and place diff lines in hunks[].",
+    ),
+  hunks: z
+    .array(hunkSchema)
+    .min(1)
+    .optional()
+    .describe("Localized unified diff hunks to apply to memories.md."),
 });
 
 const rolloverInputSchema = z.strictObject({
-  targetFile: z.literal("memories.md"),
+  targetFile: z
+    .string()
+    .min(1)
+    .describe("Active memory file to roll over; pass 'memories.md'."),
   mode: z.literal("rollover"),
   rollover: z.strictObject({
     archiveIndex: z.string().trim().min(1),
@@ -41,6 +71,33 @@ export const StagedMemoryOperationSchema = z.discriminatedUnion("mode", [
   rolloverInputSchema,
 ]);
 export type StagedMemoryOperation = z.infer<typeof StagedMemoryOperationSchema>;
+
+// 补正模型输出 hunk 中空上下文行与行数统计偏差，同时保留 diff 上下文匹配校验。
+function normalizeHunk(hunk: StructuredPatchHunk): StructuredPatchHunk {
+  const lines = hunk.lines.map((line) => (line === "" ? " " : line));
+  let oldLines = 0;
+  let newLines = 0;
+  for (const line of lines) {
+    if (!line.startsWith("+") && !line.startsWith("\\")) oldLines += 1;
+    if (!line.startsWith("-") && !line.startsWith("\\")) newLines += 1;
+  }
+  return {
+    ...hunk,
+    oldLines,
+    newLines,
+    lines,
+  };
+}
+
+function normalizeStructuredPatch(patch: StructuredPatch): StructuredPatch {
+  return {
+    oldFileName: patch.oldFileName,
+    newFileName: patch.newFileName,
+    oldHeader: patch.oldHeader ?? "",
+    newHeader: patch.newHeader ?? "",
+    hunks: patch.hunks.map(normalizeHunk),
+  };
+}
 
 export class StagedMemoryTransaction {
   private staged: MemorySnapshot;
@@ -70,49 +127,79 @@ export class StagedMemoryTransaction {
   }
 
   async applyPatch(input: StagedMemoryOperation): Promise<MemorySnapshot> {
-    const target = z.string().min(1).parse(input.targetFile);
+    const rawTarget = z.string().min(1).parse(input.targetFile);
+    const normalized = rawTarget.replaceAll("\\", "/");
+    const activeRel = path
+      .relative(this.vault.workspaceRoot, this.vault.activeFilename)
+      .replaceAll("\\", "/");
+    const memoryDirRel = path
+      .relative(this.vault.workspaceRoot, this.vault.memoryDirectory)
+      .replaceAll("\\", "/");
+    const target = normalized === activeRel ? "memories.md" : normalized;
     if (target !== "memories.md") {
-      const isArchive = /^memories_\d+\.md$/u.test(target);
+      const archiveCandidate = target.startsWith(`${memoryDirRel}/`)
+        ? target.slice(memoryDirRel.length + 1)
+        : target;
+      const isArchive = /^memories_\d+\.md$/u.test(archiveCandidate);
       if (
         isArchive &&
-        (target in this.staged.archives ||
-          target === this.staged.createdArchive?.filename)
+        (archiveCandidate in this.staged.archives ||
+          archiveCandidate === this.staged.createdArchive?.filename)
       ) {
         throw Object.assign(
-          new Error("Frozen archive cannot be modified: " + target),
+          new Error(`Frozen archive cannot be modified: ${archiveCandidate}`),
           { code: "ARCHIVE_IMMUTABLE" },
         );
       }
-      throw new Error("Only memories.md can be edited in a staged transaction");
+      throw new Error(
+        `Only memories.md (or ${activeRel}) can be edited in a staged transaction`,
+      );
     }
-    if (input.mode === "rollover") {
-      return this.rolloverArchive(rolloverInputSchema.parse(input));
+    const normalizedInput = { ...input, targetFile: "memories.md" };
+    if (normalizedInput.mode === "rollover") {
+      return this.rolloverArchive(rolloverInputSchema.parse(normalizedInput));
     }
-    this.applyLocalPatch(patchInputSchema.parse(input));
+    this.applyLocalPatch(patchInputSchema.parse(normalizedInput));
     return this.snapshot;
   }
 
   private applyLocalPatch(input: z.infer<typeof patchInputSchema>): void {
-    if (input.patch === undefined && input.hunks === undefined) {
+    if (
+      input.patch === undefined &&
+      input.hunks === undefined &&
+      input.unifiedDiff === undefined
+    ) {
       throw new TypeError(
         "A unified diff or at least one diff hunk is required",
       );
     }
-    const patch =
-      input.patch === undefined
-        ? {
-            oldFileName: input.targetFile,
-            newFileName: input.targetFile,
-            oldHeader: "",
-            newHeader: "",
-            hunks: input.hunks ?? [],
-          }
-        : {
-            ...input.patch,
-            oldHeader: input.patch.oldHeader ?? "",
-            newHeader: input.patch.newHeader ?? "",
-          };
-    const updated = applyPatch(this.staged.activeContent, patch);
+    let patch: StructuredPatch;
+    if (input.patch !== undefined) {
+      patch = normalizeStructuredPatch({
+        ...input.patch,
+        oldHeader: input.patch.oldHeader ?? "",
+        newHeader: input.patch.newHeader ?? "",
+      });
+    } else if (input.hunks !== undefined) {
+      patch = normalizeStructuredPatch({
+        oldFileName: input.targetFile,
+        newFileName: input.targetFile,
+        oldHeader: "",
+        newHeader: "",
+        hunks: input.hunks,
+      });
+    } else {
+      const parsed = parsePatch(input.unifiedDiff ?? "");
+      if (parsed.length !== 1 || !parsed[0]?.hunks.length) {
+        throw new Error(
+          "unifiedDiff must describe exactly one patch with at least one hunk",
+        );
+      }
+      patch = normalizeStructuredPatch(parsed[0]);
+    }
+    const updated = applyPatch(this.staged.activeContent, patch, {
+      fuzzFactor: 2,
+    });
     if (updated === false || updated === this.staged.activeContent)
       throw new Error("Patch did not apply a memory change");
     this.staged = {

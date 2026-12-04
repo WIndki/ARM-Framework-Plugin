@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { TempWorkspace } from "@/testing";
 import { createTempWorkspace } from "@/testing";
+import { ProvenanceVerifier } from "@/verifier/provenance-verifier";
 
 const workspaces: TempWorkspace[] = [];
 
@@ -17,6 +18,20 @@ afterEach(async () => {
 });
 
 describe("ObsidianVault", () => {
+  it("initializes with empty trajectory list by default and accepts it in verifier", async () => {
+    const current = await workspace();
+    const filename = await current.vault.initialize();
+    const initial = await readFile(filename, "utf8");
+    expect(initial).toContain("trajectory: []");
+    const snapshot = await current.vault.readSnapshot();
+    const verification = await new ProvenanceVerifier(current.vault).verify(
+      snapshot,
+      snapshot,
+      [],
+    );
+    expect(verification.valid).toBe(true);
+  });
+
   it("initializes the v0 template idempotently and parses sections, statuses and references", async () => {
     const current = await workspace();
     const filename = await current.vault.initialize("transcript.jsonl");

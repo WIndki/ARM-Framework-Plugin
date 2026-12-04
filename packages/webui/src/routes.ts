@@ -1,4 +1,4 @@
-import { readFile, realpath } from "node:fs/promises";
+import { access, readFile, realpath } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
@@ -16,10 +16,12 @@ import {
   SemanticChangelog,
   StateStore,
   saveArmConfig,
+  summarizeRuntimeDiagnostics,
   TelemetryCollector,
   testMemorizerConnection,
 } from "@windki/arm-core";
 import { z } from "zod";
+import { inspectLocalHosts } from "./hosts";
 
 const workspaceQuery = z.strictObject({
   workspace: z.string().trim().min(1).optional(),
@@ -45,6 +47,9 @@ const connectionRequest = z.strictObject({
   workspaceRoot: z.string().trim().min(1).optional(),
   overrides: ArmConfigOverridesSchema.optional(),
   timeoutMs: z.int().positive().max(60_000).optional(),
+  scope: configUpdate.shape.scope.optional(),
+  clearKeys: configUpdate.shape.clearKeys,
+  clearApiKey: configUpdate.shape.clearApiKey,
 });
 const runtimeRequest = z.strictObject({
   workspaceRoot: z.string().trim().min(1),
@@ -61,6 +66,7 @@ const imageExtensions = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
 export interface RouteOptions {
   readonly workspaceRoot: string;
   readonly stateRoot: string;
+  readonly homeDir?: string;
 }
 
 function responseJson(
@@ -163,6 +169,20 @@ function maskedOverrides(
   };
 }
 
+function updateOverrides(
+  current: ArmConfigOverrides,
+  input: Pick<
+    z.infer<typeof connectionRequest>,
+    "overrides" | "clearKeys" | "clearApiKey"
+  >,
+): ArmConfigOverrides {
+  const next = { ...current, ...input.overrides };
+  if (input.clearApiKey || next.apiKey === "") delete next.apiKey;
+  if (next.baseUrl === "") delete next.baseUrl;
+  for (const key of input.clearKeys ?? []) delete next[key];
+  return ArmConfigOverridesSchema.parse(next);
+}
+
 function runtimeFor(
   workspaceRoot: string,
   sessionId: string | undefined,
@@ -225,6 +245,12 @@ export async function handleApiRequest(
     const params = assetQuery ?? query(url);
     const workspaceRoot = workspaceFrom(params, options.workspaceRoot);
     const sessionId = params.session;
+    if (request.method === "GET" && url.pathname === "/api/hosts") {
+      responseJson(response, 200, {
+        hosts: await inspectLocalHosts(workspaceRoot, options.homeDir),
+      });
+      return;
+    }
     if (request.method === "GET" && url.pathname === "/api/config") {
       const [global, workspace] = await Promise.all([
         loadArmConfigOverrides({ stateRoot: options.stateRoot }),
@@ -249,12 +275,7 @@ export async function handleApiRequest(
           ? { stateRoot: options.stateRoot }
           : { workspaceRoot: requiredWorkspaceRoot(input.workspaceRoot) };
       const current = await loadArmConfigOverrides(target);
-      const next: Record<string, unknown> = { ...current, ...input.overrides };
-      if (input.clearApiKey || input.overrides.apiKey === "")
-        delete next.apiKey;
-      for (const key of input.clearKeys ?? []) delete next[key];
-      if (input.overrides.baseUrl === "") delete next.baseUrl;
-      const validated = ArmConfigOverridesSchema.parse(next);
+      const validated = updateOverrides(current, input);
       await saveArmConfig(target, validated);
       responseJson(response, 200, {
         ok: true,
@@ -268,10 +289,17 @@ export async function handleApiRequest(
     ) {
       const input = connectionRequest.parse(await readBody(request));
       const root = resolve(input.workspaceRoot ?? options.workspaceRoot);
-      const config = ArmConfigSchema.parse({
-        ...(await loadArmConfig(root, options.stateRoot)),
-        ...input.overrides,
-      });
+      const [global, workspace] = await Promise.all([
+        loadArmConfigOverrides({ stateRoot: options.stateRoot }),
+        input.scope === "global"
+          ? {}
+          : loadArmConfigOverrides({ workspaceRoot: root }),
+      ]);
+      const config = ArmConfigSchema.parse(
+        input.scope === "global"
+          ? updateOverrides(global, input)
+          : { ...global, ...updateOverrides(workspace, input) },
+      );
       responseJson(
         response,
         200,
@@ -302,12 +330,11 @@ export async function handleApiRequest(
         .regex(/^memories_\d+\.md$/u)
         .parse(rawFilename);
       const vault = await vaultFor(workspaceRoot, sessionId, options.stateRoot);
-      const snapshot = await vault.readSnapshot();
-      const content = snapshot.archives[filename];
-      if (content === undefined)
-        throw Object.assign(new Error("Archive not found"), {
-          statusCode: 404,
-        });
+      await access(vault.activeFilename);
+      const content = await readFile(
+        await vault.resolveAsset(filename),
+        "utf8",
+      );
       responseJson(response, 200, {
         fileName: filename,
         content,
@@ -363,11 +390,22 @@ export async function handleApiRequest(
         return;
       }
       const vault = scopedVault(workspaceRoot, sessionId, config);
-      const store = new StateStore(join(vault.memoryDirectory, ".state"));
+      const stateDirectory = join(vault.memoryDirectory, ".state");
+      const [state, records] = await Promise.all([
+        new StateStore(stateDirectory).readReadonly(),
+        new TelemetryCollector(stateDirectory).readReadonly(),
+      ]);
       responseJson(response, 200, {
         enabled: config.enabled,
         busy: false,
-        ...(await store.readReadonly()),
+        ...state,
+        diagnostics: summarizeRuntimeDiagnostics({
+          enabled: config.enabled,
+          busy: false,
+          state,
+          records,
+          daemonRunning: false,
+        }),
       });
       return;
     }

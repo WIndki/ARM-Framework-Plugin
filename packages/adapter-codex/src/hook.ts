@@ -20,10 +20,10 @@ try {
       ? (JSON.parse(
           z
             .string()
-            .max(64 * 1024)
+            .max(2 * 1024 * 1024)
             .parse(process.argv[3]),
         ) as unknown)
-      : await readBoundedJsonInput(process.stdin, 5000);
+      : await readBoundedJsonInput(process.stdin, 5000, 2 * 1024 * 1024);
   const input = CodexHookInputSchema.parse(rawInput);
   const entrypoint = resolveArmCliEntrypoint(
     dirname(fileURLToPath(import.meta.url)),

@@ -34,7 +34,7 @@ it("runs the built CLI and masks configuration credentials", async () => {
     const help = (await invoke("--help")).stdout;
     expect(help).toContain("Usage: arm");
     expect(help).toContain("ui [--port <n>] [--workspace <dir>]");
-    expect((await invoke("--version")).stdout.trim()).toBe("0.1.0");
+    expect((await invoke("--version")).stdout.trim()).toBe("0.1.1");
     expect(JSON.parse((await invoke("verify")).stdout)).toMatchObject({
       valid: true,
     });

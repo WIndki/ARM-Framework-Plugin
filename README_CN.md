@@ -282,6 +282,8 @@ arm uninstall all                          # 无损卸载 ARM 钩子/插件，�
 | `anthropic` | Claude 系列模型 | 设置对应模型名并将 `apiKeyEnv` 指向 `ANTHROPIC_API_KEY` |
 | `openai-compatible` | `deepseek-chat` / `deepseek-flash` | 填写兼容 Chat Completions 的 `baseUrl`（例如 `https://api.deepseek.com`）、模型名及 API Key（推荐直接运行 `arm ui --open` 在网页中填入并点击 **Test connection** 测试连通性） |
 
+- **思考强度（`reasoningEffort`，默认 `none`）**：后台记忆总结默认采用 `none`（最低思考强度或关闭思考链）以加速记忆生成并节省成本。可通过 `arm config set reasoningEffort <none|minimal|low|medium|high|default>` 或 `arm ui` 按需调节（`default` 表示不显式传参、交由服务端默认策略决定）。
+
 ---
 
 <a id="packages"></a>

@@ -1,6 +1,6 @@
 {
   "name": "@windki/arm-webui",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "exports": {
     ".": {
@@ -13,8 +13,9 @@
     "dist"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
-    "build": "tsdown",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "build": "tsdown && vite build",
+    "dev:client": "vite",
     "test": "vitest run"
   },
   "dependencies": {
@@ -22,9 +23,21 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "catalog:",
     "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "remark-gfm": "catalog:",
+    "remark-parse": "catalog:",
+    "tailwindcss": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
+    "unified": "catalog:",
+    "vite": "catalog:",
     "vitest": "catalog:"
   },
   "license": "MIT",

@@ -33,6 +33,7 @@ import {
   WorkspaceRequestSchema,
 } from "./daemon-protocol";
 import { StateStore } from "./state-store";
+import { summarizeRuntimeDiagnostics, TelemetryCollector } from "./telemetry";
 import { WriterLock } from "./writer-lock";
 
 const nativeLine = z
@@ -307,17 +308,34 @@ export class ArmDaemon {
     const pending = this.runtimes.get(
       this.runtimeKey(workspaceRoot, config.memoryScope, input.sessionId),
     );
-    if (pending) return (await pending).status();
+    if (pending) {
+      const status = await (await pending).status();
+      return {
+        ...status,
+        diagnostics: { ...status.diagnostics, daemonRunning: true },
+      };
+    }
     const vault = new ObsidianVault({
       workspaceRoot,
       memoryScope: config.memoryScope,
       ...(input.sessionId !== undefined && { sessionId: input.sessionId }),
     });
-    const store = new StateStore(path.join(vault.memoryDirectory, ".state"));
+    const directory = path.join(vault.memoryDirectory, ".state");
+    const [state, records] = await Promise.all([
+      new StateStore(directory).readReadonly(),
+      new TelemetryCollector(directory).readReadonly(),
+    ]);
     return {
       enabled: config.enabled,
       busy: false,
-      ...(await store.readReadonly()),
+      ...state,
+      diagnostics: summarizeRuntimeDiagnostics({
+        enabled: config.enabled,
+        busy: false,
+        state,
+        records,
+        daemonRunning: true,
+      }),
     };
   }
 

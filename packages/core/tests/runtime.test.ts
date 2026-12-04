@@ -64,6 +64,10 @@ it("discards exhausted verification edits and lets another source drain", async 
   );
   const state = await runtime.status();
   expect(state.committedVersion).toBe(0);
+  expect(state.diagnostics).toMatchObject({
+    hookEventsSeen: 2,
+    lastBatchOutcome: "ok",
+  });
   expect(state.cursors[reader.sourceId]).toMatchObject({
     completedUnit: 0,
     inflightUnit: 0,
@@ -78,7 +82,12 @@ it("discards exhausted verification edits and lets another source drain", async 
     ({ event }) => event === "batch",
   );
   expect(batches).toMatchObject([
-    { outcome: "rejected", verificationRejectCount: 1, retryCount: 0 },
+    {
+      outcome: "rejected",
+      verificationRejectCount: 1,
+      retryCount: 0,
+      error: expect.stringContaining("BROKEN_TRAJECTORY_REF"),
+    },
     { outcome: "ok" },
   ]);
 });
@@ -396,4 +405,67 @@ it("coalesces concurrent notifications and fast-forwards filtered trajectory lin
     scheduledUnit: 4,
     byteOffset: (await readFile(reader.filename)).length,
   });
+});
+
+it("records real sourceId in frontmatter and populates diagnostics across fresh and active workspaces", async () => {
+  const workspace = await createTempWorkspace();
+  workspaces.push(workspace);
+  const uuidSource = "019d5717-d77d-7d51-a210-189524c60187";
+  const filename = path.join(workspace.workspaceRoot, "codex-rollout.jsonl");
+  await writeFile(
+    filename,
+    `${JSON.stringify({ role: "user", text: "Remember dark mode" })}\n`,
+  );
+  const reader = await createTestTrajectoryReader({
+    workspaceRoot: workspace.workspaceRoot,
+    sourceId: uuidSource,
+    filename: "codex-rollout.jsonl",
+    records: [{ role: "user", text: "Remember dark mode" }],
+  });
+  const runner = new ScriptedMemorizerRunner([
+    async (_input, available) => {
+      await patchMemory(required(available), ".arm/memories.md", (content) =>
+        content
+          .replace(
+            "## Episodic\n",
+            `## Episodic\n\nUser enabled dark mode (${uuidSource}:L1) ^e1\n`,
+          )
+          .replace(
+            "## Semantic\n",
+            "## Semantic\n\nUser prefers dark mode （来源：[[#^e1]]） ^s1\n",
+          ),
+      );
+      return reply("saved");
+    },
+    async () => reply("handoff"),
+  ]);
+  const runtime = await ArmRuntime.create({
+    workspaceRoot: workspace.workspaceRoot,
+    stateRoot: workspace.workspaceRoot,
+    runner,
+  });
+  runtime.registerReader(reader);
+  const initialStatus = await runtime.status();
+  expect(initialStatus.diagnostics).toMatchObject({
+    hookEventsSeen: 0,
+    hint: expect.stringContaining("No host hook events received yet"),
+  });
+
+  await runtime.notifyTrajectory(uuidSource);
+  await runtime.drain();
+  expect(await runtime.pullDelta("codex", "s1")).toContain("dark mode");
+
+  const committed = await readFile(runtime.vault.activeFilename, "utf8");
+  expect(committed).toContain(uuidSource);
+  expect(committed).not.toContain("transcript.jsonl");
+
+  const updatedStatus = await runtime.status();
+  expect(updatedStatus.diagnostics).toMatchObject({
+    hookEventsSeen: 2,
+    lastBatchOutcome: "ok",
+  });
+  expect(updatedStatus.diagnostics.lastNotifyAt).toBeDefined();
+  expect(updatedStatus.diagnostics.lastPullAt).toBeDefined();
+  expect(updatedStatus.diagnostics.lastBatchAt).toBeDefined();
+  expect(updatedStatus.diagnostics.hint).toBeUndefined();
 });

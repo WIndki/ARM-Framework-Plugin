@@ -18,7 +18,8 @@ const frontmatterSchema = z.strictObject({
   version: z.int().nonnegative(),
   status: z.enum(["active", "archived"]),
   prev: z.string().optional(),
-  trajectory: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
+  // 初始空模板允许 trajectory 为 []，首次提交由 ArmHarness 写入真实 sourceId。
+  trajectory: z.union([z.string().min(1), z.array(z.string().min(1))]),
 });
 const anchorLink = /^(?:([^#]+))?#(\^[es]\d+)$/u;
 const conflictMarker = /^(?:<{7}|={7}|>{7})(?:\s|$)/mu;
@@ -592,10 +593,11 @@ export class ProvenanceVerifier {
         for (const ref of block.trajectoryRefs) {
           const reader = readerBySource.get(ref.source);
           if (!reader) {
+            const available = readers.map((item) => item.sourceId).join(", ");
             add(
               error(
                 "MISSING_TRAJECTORY_REF",
-                `No trajectory reader is registered for ${ref.source}`,
+                `No trajectory reader is registered for ${ref.source}${available ? ` (use exact registered source ID: ${available})` : ""}`,
                 file.name,
                 block.id,
               ),

@@ -281,6 +281,8 @@ Global configuration lives at `~/.arm/config.json` (overridable via `ARM_STATE_D
 | `anthropic` | Claude models | Specify model name and set `apiKeyEnv` to `ANTHROPIC_API_KEY` (or your custom env var) |
 | `openai-compatible` | `deepseek-chat` / `deepseek-flash` | Set Chat Completions `baseUrl` (e.g., `https://api.deepseek.com`), model ID, and API key — or configure via `arm ui --open` and click **Test connection** |
 
+- **Reasoning Effort (`reasoningEffort`, default `none`)**: Background memory consolidation defaults to `none` (lowest thinking / reasoning disabled where supported) to keep memory generation fast and low-cost. Override anytime via `arm config set reasoningEffort <none|minimal|low|medium|high|default>` or in `arm ui` (`default` leaves provider reasoning settings unspecified).
+
 ---
 
 <a id="packages"></a>

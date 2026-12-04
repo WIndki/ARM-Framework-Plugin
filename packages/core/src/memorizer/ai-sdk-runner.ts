@@ -22,6 +22,50 @@ import {
   ReadFileSchema,
 } from "./tools";
 
+type SdkProviderOptions = Parameters<typeof generateText>[0]["providerOptions"];
+
+const anthropicThinkingBudgets = {
+  minimal: 1024,
+  low: 2048,
+  medium: 8192,
+  high: 16384,
+} as const;
+
+// 按提供商协议映射推理思考强度，默认 none 以降低后台记忆延迟与成本。
+export function buildMemorizerProviderOptions(
+  config: ArmConfig,
+): SdkProviderOptions {
+  const effort = config.reasoningEffort;
+  switch (config.memorizerProvider) {
+    case "openai":
+      return {
+        openai: {
+          store: false,
+          include: ["reasoning.encrypted_content"],
+          ...(effort !== "default" && { reasoningEffort: effort }),
+        },
+      };
+    case "anthropic": {
+      if (effort === "default") return undefined;
+      if (effort === "none")
+        return { anthropic: { thinking: { type: "disabled" } } };
+      return {
+        anthropic: {
+          thinking: {
+            type: "enabled",
+            budgetTokens: anthropicThinkingBudgets[effort],
+          },
+          effort: effort === "minimal" ? "low" : effort,
+        },
+      };
+    }
+    case "openai-compatible":
+      return effort === "default"
+        ? undefined
+        : { openaiCompatible: { reasoningEffort: effort } };
+  }
+}
+
 export class AiSdkMemorizerRunner implements MemorizerRunner {
   private readonly config: ArmConfig;
 
@@ -57,12 +101,14 @@ export class AiSdkMemorizerRunner implements MemorizerRunner {
         latencyMs: Math.round(performance.now() - startedAt),
         message: `Missing API key in ${this.config.apiKeyEnv}`,
       };
+    const providerOptions = buildMemorizerProviderOptions(this.config);
     try {
       await generateText({
         model: this.model(),
         prompt: "Reply with OK.",
         maxOutputTokens: 8,
         maxRetries: 0,
+        ...(providerOptions !== undefined && { providerOptions }),
         abortSignal: AbortSignal.timeout(timeoutMs),
       });
       return {
@@ -114,6 +160,7 @@ export class AiSdkMemorizerRunner implements MemorizerRunner {
 
   async runBatch(input: MemorizerRunInput, tools: MemorizerTools | undefined) {
     const compatible = this.config.memorizerProvider === "openai-compatible";
+    const providerOptions = buildMemorizerProviderOptions(this.config);
     const images = new Map<string, ImagePart>();
     const agent = new ToolLoopAgent({
       model: this.model(),
@@ -121,11 +168,7 @@ export class AiSdkMemorizerRunner implements MemorizerRunner {
       maxRetries: 2,
       timeout: 90_000,
       stopWhen: stepCountIs(tools ? 16 : 1),
-      ...(this.config.memorizerProvider === "openai" && {
-        providerOptions: {
-          openai: { store: false, include: ["reasoning.encrypted_content"] },
-        },
-      }),
+      ...(providerOptions !== undefined && { providerOptions }),
       ...(compatible && {
         prepareStep: ({ messages }) => ({
           messages: attachToolImages(messages, images),

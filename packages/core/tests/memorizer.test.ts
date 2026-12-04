@@ -4,7 +4,12 @@ import path from "node:path";
 import type { ImagePart, ModelMessage } from "ai";
 import { structuredPatch } from "diff";
 import { expect, it } from "vitest";
-import { loadArmConfigOverrides, saveArmConfig } from "@/config/arm-config";
+import {
+  ArmConfigSchema,
+  loadArmConfigOverrides,
+  saveArmConfig,
+} from "@/config/arm-config";
+import { buildMemorizerProviderOptions } from "@/memorizer/ai-sdk-runner";
 import { MemorizerAgent } from "@/memorizer/memorizer-agent";
 import { attachToolImages } from "@/memorizer/tool-images";
 import { createMemorizerTools } from "@/memorizer/tools";
@@ -330,6 +335,125 @@ it("lists and searches .arm through a workspace junction without exposing config
     ]);
     await expect(tools.read_file({ path: ".arm/config.json" })).rejects.toThrow(
       "reserved",
+    );
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+it("maps reasoningEffort across providers and formats exact batch sourceId citations", async () => {
+  expect(
+    buildMemorizerProviderOptions(
+      ArmConfigSchema.parse({ memorizerProvider: "openai" }),
+    ),
+  ).toEqual({
+    openai: {
+      store: false,
+      include: ["reasoning.encrypted_content"],
+      reasoningEffort: "none",
+    },
+  });
+  expect(
+    buildMemorizerProviderOptions(
+      ArmConfigSchema.parse({
+        memorizerProvider: "openai",
+        reasoningEffort: "default",
+      }),
+    ),
+  ).toEqual({
+    openai: {
+      store: false,
+      include: ["reasoning.encrypted_content"],
+    },
+  });
+  expect(
+    buildMemorizerProviderOptions(
+      ArmConfigSchema.parse({
+        memorizerProvider: "anthropic",
+        reasoningEffort: "none",
+      }),
+    ),
+  ).toEqual({
+    anthropic: { thinking: { type: "disabled" } },
+  });
+  expect(
+    buildMemorizerProviderOptions(
+      ArmConfigSchema.parse({
+        memorizerProvider: "anthropic",
+        reasoningEffort: "low",
+      }),
+    ),
+  ).toEqual({
+    anthropic: {
+      thinking: { type: "enabled", budgetTokens: 2048 },
+      effort: "low",
+    },
+  });
+  expect(
+    buildMemorizerProviderOptions(
+      ArmConfigSchema.parse({
+        memorizerProvider: "anthropic",
+        reasoningEffort: "default",
+      }),
+    ),
+  ).toBeUndefined();
+  expect(
+    buildMemorizerProviderOptions(
+      ArmConfigSchema.parse({
+        memorizerProvider: "openai-compatible",
+        reasoningEffort: "none",
+      }),
+    ),
+  ).toEqual({ openaiCompatible: { reasoningEffort: "none" } });
+  expect(
+    buildMemorizerProviderOptions(
+      ArmConfigSchema.parse({
+        memorizerProvider: "openai-compatible",
+        reasoningEffort: "default",
+      }),
+    ),
+  ).toBeUndefined();
+
+  const workspace = await createTempWorkspace();
+  try {
+    await workspace.vault.initialize();
+    const snapshot = await workspace.vault.readSnapshot();
+    const uuidSource = "019d5717-d77d-7d51-a210-189524c60187";
+    let capturedSystem = "";
+    let capturedPrompt = "";
+    const runner = new ScriptedMemorizerRunner([
+      async (input) => {
+        capturedSystem = input.systemPrompt;
+        capturedPrompt = JSON.stringify(input.messages);
+        return {
+          text: "",
+          messages: [],
+          usage: { input: 1, output: 1, cachedInput: 0, reasoning: 0 },
+        };
+      },
+    ]);
+    const agent = new MemorizerAgent(runner);
+    const tools = createMemorizerTools({
+      workspaceRoot: workspace.workspaceRoot,
+      transaction: new StagedMemoryTransaction(workspace.vault, snapshot),
+      maxImageBytes: 100,
+    });
+    await agent.startBatch(
+      {
+        sourceId: uuidSource,
+        entries: [
+          { unit: 3, role: "user", parts: [{ type: "text", text: "hi" }] },
+        ],
+        memory: snapshot.activeContent,
+        memoryPath: ".arm/memories.md",
+        rolloverRecommended: false,
+      },
+      tools,
+    );
+    expect(capturedSystem).toContain("<sourceId>:L1-L2");
+    expect(capturedPrompt).toContain(`Native source: ${uuidSource}`);
+    expect(capturedPrompt).toContain(
+      `Required citation format for this batch: (${uuidSource}:L3)`,
     );
   } finally {
     await workspace.cleanup();

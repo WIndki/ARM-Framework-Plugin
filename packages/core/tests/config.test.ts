@@ -16,6 +16,7 @@ describe("ArmConfigSchema", () => {
       enabled: true,
       memorizerProvider: "openai",
       memorizerModel: "gpt-5.4-mini",
+      reasoningEffort: "none",
       apiKeyEnv: "OPENAI_API_KEY",
       memoryScope: "workspace",
       maxDeltaChars: 6000,
@@ -24,6 +25,13 @@ describe("ArmConfigSchema", () => {
       maxVerificationRetries: 3,
       maxImageBytes: 3_500_000,
     });
+    expect(
+      ArmConfigSchema.parse({ reasoningEffort: "low" }).reasoningEffort,
+    ).toBe("low");
+    expect(
+      ArmConfigSchema.parse({ reasoningEffort: "default" }).reasoningEffort,
+    ).toBe("default");
+    expect(() => ArmConfigSchema.parse({ reasoningEffort: "turbo" })).toThrow();
     expect(() => ArmConfigSchema.parse({ maxDeltaChars: 0 })).toThrow();
     expect(() => ArmConfigSchema.parse({ provider: "other" })).toThrow();
     expect(() => ArmConfigSchema.parse({ apiKeyEnv: "BAD-ENV" })).toThrow();

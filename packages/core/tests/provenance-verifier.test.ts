@@ -446,4 +446,26 @@ describe("ProvenanceVerifier", () => {
       "INVALID_FRONTMATTER",
     );
   });
+
+  it("includes exact registered source IDs in MISSING_TRAJECTORY_REF messages", async () => {
+    const context = await setup();
+    const badSource = appendEpisodic(
+      context.committed.activeContent,
+      "Wrong prefix (missing.jsonl:L1) ^e2",
+    );
+    const result = await context.verifier.verify(
+      context.committed,
+      stagedSnapshot(context.committed, badSource),
+      [context.reader],
+    );
+    expect(result.valid).toBe(false);
+    if (!result.valid) {
+      expect(result.errors).toContainEqual(
+        expect.objectContaining({
+          code: "MISSING_TRAJECTORY_REF",
+          message: expect.stringContaining(context.reader.sourceId),
+        }),
+      );
+    }
+  });
 });

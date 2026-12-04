@@ -5,6 +5,8 @@ export {
   ArmConfigSchema,
   loadArmConfig,
   loadArmConfigOverrides,
+  type ReasoningEffort,
+  ReasoningEffortSchema,
   resolveStateRoot,
   saveArmConfig,
 } from "@/config/arm-config";
@@ -13,6 +15,7 @@ export { parseYamlRecord, stringifyYamlRecord } from "@/fs/yaml-utils";
 export { ArmHarness, type BatchReport } from "@/harness/arm-harness";
 export {
   AiSdkMemorizerRunner,
+  buildMemorizerProviderOptions,
   testMemorizerConnection,
 } from "@/memorizer/ai-sdk-runner";
 export { MemorizerAgent } from "@/memorizer/memorizer-agent";
@@ -65,6 +68,10 @@ export {
 } from "@/runtime/semantic-changelog";
 export { StateStore } from "@/runtime/state-store";
 export {
+  type RuntimeDiagnostics,
+  RuntimeDiagnosticsSchema,
+  sanitizeErrorMessage,
+  summarizeRuntimeDiagnostics,
   TelemetryCollector,
   type TelemetryRecord,
   TelemetryRecordSchema,

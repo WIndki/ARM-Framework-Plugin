@@ -13,7 +13,7 @@ const event = z
   .enum(["UserPromptSubmit", "PostToolUse", "Stop", "SessionEnd"])
   .parse(process.argv[2]);
 const input = ClaudeHookInputSchema.parse(
-  await readBoundedJsonInput(process.stdin, 5000),
+  await readBoundedJsonInput(process.stdin, 5000, 2 * 1024 * 1024),
 );
 const entrypoint = resolveArmCliEntrypoint(
   dirname(fileURLToPath(import.meta.url)),

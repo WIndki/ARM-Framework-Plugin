@@ -5,7 +5,7 @@ import type { NativeTrajectoryReader } from "@/trajectory/native-reader";
 import type { TrajectoryCursor } from "@/types/domain";
 import type { SemanticChangelog } from "./semantic-changelog";
 import type { StateStore } from "./state-store";
-import type { TelemetryCollector } from "./telemetry";
+import { sanitizeErrorMessage, type TelemetryCollector } from "./telemetry";
 import { WriterLock } from "./writer-lock";
 
 const initialCursor: TrajectoryCursor = {
@@ -188,6 +188,7 @@ export class AsyncScheduler {
               sourceId,
               outcome: "failed",
               lineLag: cursor ? cursor.scheduledUnit - cursor.completedUnit : 0,
+              error: sanitizeErrorMessage(cause),
             });
           } catch (error) {
             this.failures.set(
@@ -317,6 +318,13 @@ export class AsyncScheduler {
       verificationRejectCount: report.verificationRejectCount,
       retryCount: report.retryCount,
       tokens: report.usage,
+      ...(report.outcome === "rejected" && {
+        error: sanitizeErrorMessage(
+          report.errors
+            .map((item) => `${item.code}: ${item.message}`)
+            .join("; "),
+        ),
+      }),
     });
     if (report.outcome === "rejected")
       throw new RejectedBatch(
