@@ -1,0 +1,36 @@
+{
+  "name": "@arm/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "arm": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "build": "tsdown",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@arm/webui": "workspace:*",
+    "@arm/core": "workspace:*",
+    "@arm/adapter-claude": "workspace:*",
+    "@arm/adapter-codex": "workspace:*",
+    "@arm/adapter-hermes": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

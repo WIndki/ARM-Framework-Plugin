@@ -1,0 +1,27 @@
+{
+  "name": "arm-memory-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Asynchronous Reasoner--Memorizer (ARM) TypeScript plugin for long-horizon agent harnesses.",
+  "packageManager": "pnpm@10.19.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r build && pnpm -r typecheck",
+    "test": "pnpm -r build && pnpm -r test",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "verify": "pnpm lint && pnpm build && pnpm -r typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@types/node": "catalog:",
+    "tsdown": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

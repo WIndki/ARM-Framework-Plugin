@@ -1,0 +1,6 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [{ "command": "arm hook codex pull", "timeout": 10 }],
+    "Stop": [{ "command": "arm hook codex notify", "timeout": 10 }]
+  }
+}
