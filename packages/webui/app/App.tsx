@@ -1,100 +1,115 @@
-import { useEffect, useMemo, useState } from "react";
-import type { AnchorTarget } from "@/app/components/arm/MarkdownPreview";
-import { useToast } from "@/app/components/ui/Toast";
-import { AppShell, type Page } from "@/app/layouts/AppShell";
-import { ApiError, api } from "@/app/lib/api";
-import { useI18n } from "@/app/lib/i18n";
-import type {
-  ChangelogEntry,
-  ConfigResponse,
-  HostStatus,
-  MemoryResponse,
-  StatusResponse,
-  TelemetryRecord,
-  WorkspaceScope,
-} from "@/app/lib/types";
-import { EvolutionPage } from "@/app/pages/EvolutionPage";
-import { HostsPage } from "@/app/pages/HostsPage";
-import { OverviewPage } from "@/app/pages/OverviewPage";
-import { RuntimePage } from "@/app/pages/RuntimePage";
-import { SettingsPage } from "@/app/pages/SettingsPage";
-import { VaultPage } from "@/app/pages/VaultPage";
-
-const defaultWorkspace =
-  document.querySelector<HTMLMetaElement>('meta[name="arm-workspace"]')
-    ?.content ?? "";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { z } from "zod";
+import {
+  type ChangelogEntry,
+  type ConfigResponse,
+  type HostStatus,
+  type MemoryResponse,
+  type StatusResponse,
+  type TelemetryRecord,
+  WorkspaceQuerySchema,
+  type WorkspaceScope,
+} from "@/contracts";
+import { formatZodError } from "@/validation";
+import { Alert } from "./components/ui/Alert";
+import { useToast } from "./components/ui/Toast";
+import { AppShell, type Page } from "./layouts/AppShell";
+import { ApiError, api } from "./lib/api";
+import { useI18n } from "./lib/i18n";
+import type { AnchorTarget } from "./lib/ui-types";
+import { EvolutionPage } from "./pages/EvolutionPage";
+import { HostsPage } from "./pages/HostsPage";
+import { OverviewPage } from "./pages/OverviewPage";
+import { RuntimePage } from "./pages/RuntimePage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { VaultPage } from "./pages/VaultPage";
 
 function initialScope() {
   const params = new URLSearchParams(location.search);
   return {
-    workspace: params.get("workspace") || defaultWorkspace,
+    workspace: params.get("workspace") ?? "",
     session: params.get("session") ?? "",
   };
 }
 
-function optional<T, F>(request: Promise<T>, missing: F): Promise<T | F> {
+function optional<T>(request: Promise<T>, missing: T): Promise<T> {
   return request.catch((error: unknown) => {
     if (error instanceof ApiError && error.status === 404) return missing;
     throw error;
   });
 }
 
-function message(error: unknown) {
+function errorMessage(error: unknown) {
+  if (error instanceof z.ZodError) return formatZodError(error);
   return error instanceof Error ? error.message : String(error);
 }
 
-interface ConsoleData {
-  config: ConfigResponse | undefined;
-  status: StatusResponse | undefined;
-  memory: MemoryResponse | null | undefined;
-  records: TelemetryRecord[];
-  changes: ChangelogEntry[];
-  hosts: HostStatus[] | undefined;
-  needsSession: boolean;
-  errors: Partial<Record<Page, string[]>>;
+interface PageData {
+  readonly config?: ConfigResponse;
+  readonly memory?: MemoryResponse | null;
+  readonly records?: TelemetryRecord[];
+  readonly changes?: ChangelogEntry[];
+  readonly hosts?: HostStatus[];
+  readonly needsSession: boolean;
+  readonly error?: string;
 }
 
-async function loadConsole(scope: WorkspaceScope): Promise<ConsoleData> {
-  const [config, hosts] = await Promise.allSettled([
-    api.config(scope),
-    api.hosts(scope),
-  ]);
-  const data: ConsoleData = {
-    config: undefined,
-    status: undefined,
-    memory: undefined,
-    records: [],
-    changes: [],
-    hosts: undefined,
-    needsSession: false,
-    errors: {},
-  };
-  function read<T>(
-    result: PromiseSettledResult<T>,
-    pages: readonly Page[],
-  ): T | undefined {
-    if (result.status === "fulfilled") return result.value;
-    for (const page of pages) {
-      const errors = data.errors[page] ?? [];
-      data.errors[page] = [...errors, message(result.reason)];
-    }
+interface LoadedPage {
+  page: Page;
+  scopeKey: string;
+  version: number;
+  data: PageData;
+}
+
+interface CachedConfig {
+  resolvedKey: string;
+  version: number;
+  config: ConfigResponse;
+}
+
+interface ScopedStatus {
+  scopeKey: string;
+  version: number;
+  status?: StatusResponse;
+  error?: string;
+}
+
+async function loadPage(
+  page: Page,
+  config: ConfigResponse,
+  scope: WorkspaceScope,
+  needsSession: boolean,
+  signal: AbortSignal,
+): Promise<PageData> {
+  if (page === "hosts") {
+    const result = await api.hosts(scope, { signal });
+    return { hosts: result.hosts, needsSession: false };
   }
-  data.config = read(config, ["settings"]);
-  data.hosts = read(hosts, ["hosts"])?.hosts;
-  data.needsSession =
-    data.config?.effective.memoryScope === "session" && !scope.session;
-  if (data.needsSession) return data;
-  const [status, memory, records, changes] = await Promise.allSettled([
-    api.status(scope),
-    optional(api.memory(scope), null),
-    optional(api.telemetry(scope), []),
-    optional(api.changelog(scope), []),
-  ]);
-  data.status = read(status, ["overview", "runtime"]);
-  data.memory = read(memory, ["overview", "vault"]);
-  data.records = read(records, ["overview", "runtime"]) ?? [];
-  data.changes = read(changes, ["evolution"]) ?? [];
-  return data;
+  if (page === "settings") return { config, needsSession: false };
+  if (needsSession) return { config, needsSession };
+  if (page === "overview") {
+    const [memory, records] = await Promise.all([
+      optional(api.memory(scope, { signal }), null),
+      api.telemetry(scope, { signal, limit: 200, event: "batch" }),
+    ]);
+    return { config, memory, records, needsSession };
+  }
+  if (page === "vault") {
+    return {
+      config,
+      memory: await optional(api.memory(scope, { signal }), null),
+      needsSession,
+    };
+  }
+  if (page === "evolution") {
+    return {
+      config,
+      changes: await api.changelog(scope, { signal, limit: 200 }),
+      needsSession,
+    };
+  }
+  const records = await api.telemetry(scope, { signal, limit: 200 });
+  return { config, records, needsSession };
 }
 
 export function App() {
@@ -102,33 +117,124 @@ export function App() {
   const toast = useToast();
   const [page, setPage] = useState<Page>("overview");
   const [{ workspace, session }, setLocation] = useState(initialScope);
+  const lastSearch = useRef(window.location.search);
   const scope = useMemo(
     () => ({ ...(workspace && { workspace }), ...(session && { session }) }),
     [workspace, session],
   );
-  const [loaded, setLoaded] = useState<{
-    scope: WorkspaceScope;
-    version: number;
-    data: ConsoleData;
-  }>();
+  const scopeKey = JSON.stringify(scope);
+  const [loaded, setLoaded] = useState<LoadedPage>();
+  const resolvedLoad = useRef<LoadedPage | undefined>(undefined);
+  const configCache = useRef<CachedConfig | undefined>(undefined);
+  const [runtime, setRuntime] = useState<ScopedStatus>();
+  const statusCache = useRef<ScopedStatus | undefined>(undefined);
   const [version, setVersion] = useState(0);
   const [anchor, setAnchor] = useState<AnchorTarget>();
   const [pending, setPending] = useState<"verify" | "drain">();
-  const data = loaded?.scope === scope ? loaded.data : undefined;
-  const refreshing = loaded?.scope !== scope || loaded.version !== version;
+  const actionController = useRef<AbortController | undefined>(undefined);
+  const data =
+    loaded?.page === page && loaded.scopeKey === scopeKey
+      ? loaded.data
+      : undefined;
+  const refreshing = data === undefined || loaded?.version !== version;
+  const status =
+    runtime?.scopeKey === scopeKey && runtime.version === version
+      ? runtime.status
+      : undefined;
+  const statusError =
+    runtime?.scopeKey === scopeKey && runtime.version === version
+      ? runtime.error
+      : undefined;
 
   useEffect(() => {
-    let active = true;
-    void loadConsole(scope).then((data) => {
-      if (active) setLoaded({ scope, version, data });
+    const previous = resolvedLoad.current;
+    resolvedLoad.current = undefined;
+    if (
+      previous?.page === page &&
+      previous.scopeKey === scopeKey &&
+      previous.version === version
+    )
+      return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      // 避免 StrictMode 检查已取消的 effect 时发出请求。
+      await Promise.resolve();
+      if (signal.aborted) return;
+      const requested = WorkspaceQuerySchema.parse(JSON.parse(scopeKey));
+      const cached = configCache.current;
+      const config =
+        cached?.resolvedKey === scopeKey && cached.version === version
+          ? cached.config
+          : await api.config(requested, { signal });
+      if (signal.aborted) return;
+      const workspace = config.workspaceRoot;
+      const resolved = {
+        workspace,
+        ...(requested.session && { session: requested.session }),
+      };
+      const resolvedKey = JSON.stringify(resolved);
+      configCache.current = { resolvedKey, version, config };
+      const needsSession =
+        config.effective.memoryScope === "session" && !resolved.session;
+      async function loadStatus() {
+        const cached = statusCache.current;
+        if (cached?.scopeKey === resolvedKey && cached.version === version)
+          return;
+        await api.status(resolved, { signal }).then(
+          (status) => {
+            if (signal.aborted) return;
+            const next = { scopeKey: resolvedKey, version, status };
+            statusCache.current = next;
+            setRuntime(next);
+          },
+          (error: unknown) => {
+            if (!signal.aborted) {
+              statusCache.current = undefined;
+              setRuntime({
+                scopeKey: resolvedKey,
+                version,
+                error: errorMessage(error),
+              });
+            }
+          },
+        );
+      }
+      if (needsSession) {
+        statusCache.current = undefined;
+        setRuntime(undefined);
+      }
+      const [next] = await Promise.all([
+        loadPage(page, config, resolved, needsSession, signal),
+        needsSession ? undefined : loadStatus(),
+      ]);
+      if (signal.aborted) return;
+      const result = { page, scopeKey: resolvedKey, version, data: next };
+      setLoaded(result);
+      if (resolvedKey !== scopeKey) {
+        resolvedLoad.current = result;
+        setLocation({ workspace, session: requested.session ?? "" });
+      }
+    }
+    void load().catch((error: unknown) => {
+      if (!signal.aborted)
+        setLoaded({
+          page,
+          scopeKey,
+          version,
+          data: { needsSession: false, error: errorMessage(error) },
+        });
     });
-    return () => {
-      active = false;
-    };
-  }, [scope, version]);
+    return () => controller.abort();
+  }, [page, scopeKey, version]);
 
   useEffect(() => {
     const update = () => {
+      const { search } = window.location;
+      if (search === lastSearch.current) return;
+      actionController.current?.abort();
+      lastSearch.current = search;
       setLocation(initialScope());
       setAnchor(undefined);
     };
@@ -136,19 +242,27 @@ export function App() {
     return () => window.removeEventListener("popstate", update);
   }, []);
 
-  const refresh = () => setVersion((previous) => previous + 1);
+  function refresh() {
+    configCache.current = undefined;
+    statusCache.current = undefined;
+    setRuntime(undefined);
+    setVersion((previous) => previous + 1);
+  }
   function selectPage(next: Page) {
+    actionController.current?.abort();
     if (next !== page) setAnchor(undefined);
     setPage(next);
   }
   function updateScope(path: string, id: string) {
+    actionController.current?.abort();
     const url = new URL(location.href);
     if (path) url.searchParams.set("workspace", path);
     else url.searchParams.delete("workspace");
     if (id) url.searchParams.set("session", id);
     else url.searchParams.delete("session");
     history.pushState(null, "", url);
-    setLocation({ workspace: path || defaultWorkspace, session: id });
+    lastSearch.current = window.location.search;
+    setLocation({ workspace: path, session: id });
     setAnchor(undefined);
   }
   function openAnchor(next: AnchorTarget) {
@@ -157,6 +271,8 @@ export function App() {
   }
   async function run(action: "verify" | "drain") {
     if (!workspace || pending) return;
+    const controller = new AbortController();
+    actionController.current = controller;
     setPending(action);
     try {
       const request = {
@@ -164,26 +280,29 @@ export function App() {
         ...(session && { sessionId: session }),
       };
       if (action === "verify") {
-        const result = await api.verify(request);
+        const result = await api.verify(request, { signal: controller.signal });
         if (result.valid) toast(t("verificationOk"), "success");
         else
           toast(
             t("verificationFailed") +
               " · " +
               result.errors
-                .map(({ code, message }) => code + " " + message)
+                .map(({ code, message }) => `${code} ${message}`)
                 .join(" · "),
-            "error",
+            "danger",
           );
       } else {
-        await api.drain(request);
+        await api.drain(request, { signal: controller.signal });
         toast(t("drainDone"), "success");
       }
     } catch (error) {
-      toast(message(error), "error");
+      if (!controller.signal.aborted) toast(errorMessage(error), "danger");
     } finally {
-      setPending(undefined);
-      refresh();
+      if (actionController.current === controller) {
+        actionController.current = undefined;
+        setPending(undefined);
+      }
+      if (!controller.signal.aborted) refresh();
     }
   }
   const actions = {
@@ -191,85 +310,95 @@ export function App() {
     onDrain: () => void run("drain"),
     ...(pending && { pending }),
   };
-  const scopeKey = JSON.stringify([workspace, session]);
-  const content =
-    data &&
-    (data.needsSession && page !== "hosts" && page !== "settings" ? (
+  let content = null;
+  if (data?.needsSession && page !== "hosts" && page !== "settings") {
+    content = (
       <p role="status" className="text-sm text-muted">
         {t("sessionRequired")}
       </p>
-    ) : (
-      {
-        overview: (
+    );
+  } else if (data?.error) {
+    content = <Alert>{data.error}</Alert>;
+  } else if (data) {
+    switch (page) {
+      case "overview":
+        content = (
           <OverviewPage
-            status={data.status}
+            status={status}
             memory={data.memory}
-            records={data.records}
+            records={data.records ?? []}
+            scope={scope}
             actions={actions}
             onAnchor={openAnchor}
             onArchives={() => selectPage("vault")}
           />
-        ),
-        vault: (
+        );
+        break;
+      case "vault":
+        content = (
           <VaultPage
             key={scopeKey}
             memory={data.memory}
             scope={scope}
+            refreshVersion={version}
             {...(anchor && { initialAnchor: anchor })}
           />
-        ),
-        evolution: (
+        );
+        break;
+      case "evolution":
+        content = (
           <EvolutionPage
             key={scopeKey}
-            entries={data.changes}
+            entries={data.changes ?? []}
+            scope={scope}
             onAnchor={openAnchor}
           />
-        ),
-        runtime: (
+        );
+        break;
+      case "runtime":
+        content = (
           <RuntimePage
-            status={data.status}
-            records={data.records}
+            status={status}
+            records={data.records ?? []}
             actions={actions}
-            onRefresh={refresh}
-            refreshing={refreshing}
           />
-        ),
-        hosts: <HostsPage records={data.hosts} />,
-        settings: (
+        );
+        break;
+      case "hosts":
+        content = <HostsPage records={data.hosts} />;
+        break;
+      case "settings":
+        content = (
           <SettingsPage
-            key={scopeKey}
             config={data.config}
             workspace={workspace}
             onSave={refresh}
           />
-        ),
-      }[page]
-    ));
+        );
+        break;
+    }
+  }
   return (
     <AppShell
       page={page}
       workspace={workspace}
       session={session}
-      status={data?.status}
+      status={status}
       refreshing={refreshing}
       onPage={selectPage}
       onScope={updateScope}
       onRefresh={refresh}
     >
+      {statusError !== undefined && (
+        <Alert>
+          {t("statusLoadFailed")} {statusError}
+        </Alert>
+      )}
       {!data && (
         <p role="status" className="text-sm text-muted">
           {t("loading")}
         </p>
       )}
-      {data?.errors[page]?.map((error, index) => (
-        <p
-          key={error + index}
-          role="alert"
-          className="wrap-anywhere rounded-lg bg-danger-soft p-3 text-sm text-danger"
-        >
-          {error}
-        </p>
-      ))}
       {content}
     </AppShell>
   );

@@ -1,55 +1,21 @@
 import { homedir } from "node:os";
 import path from "node:path";
-import { z } from "zod";
 import { readOptionalText, writeTextAtomic } from "@/fs/fs-utils";
+import {
+  type ArmConfig,
+  type ArmConfigOverrides,
+  ArmConfigOverridesSchema,
+  ArmConfigSchema,
+} from "./arm-config-schema";
 
-export const ReasoningEffortSchema = z.enum([
-  "none",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "default",
-]);
-export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
-
-const fields = z.strictObject({
-  enabled: z.boolean(),
-  memorizerProvider: z.enum(["openai", "anthropic", "openai-compatible"]),
-  memorizerModel: z.string().trim().min(1),
-  // 默认关闭/最低推理思考以加速后台记忆生成并降低 token 成本。
-  reasoningEffort: ReasoningEffortSchema,
-  baseUrl: z.url({ protocol: /^https?$/ }).optional(),
-  apiKey: z.string().trim().min(1).optional(),
-  apiKeyEnv: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
-  memoryScope: z.enum(["workspace", "session"]),
-  maxDeltaChars: z.int().positive(),
-  maxActiveLines: z.int().positive(),
-  maxActiveBytes: z.int().positive(),
-  maxVerificationRetries: z.int().nonnegative(),
-  maxImageBytes: z.int().positive(),
-});
-export const ArmConfigOverridesSchema = fields.partial();
-
-export const ArmConfigSchema = ArmConfigOverridesSchema.transform(
-  (config): z.infer<typeof fields> => ({
-    enabled: config.enabled ?? true,
-    memorizerProvider: config.memorizerProvider ?? "openai",
-    memorizerModel: config.memorizerModel ?? "gpt-5.4-mini",
-    reasoningEffort: config.reasoningEffort ?? "none",
-    apiKeyEnv: config.apiKeyEnv ?? "OPENAI_API_KEY",
-    memoryScope: config.memoryScope ?? "workspace",
-    maxDeltaChars: config.maxDeltaChars ?? 6000,
-    maxActiveLines: config.maxActiveLines ?? 300,
-    maxActiveBytes: config.maxActiveBytes ?? 32768,
-    maxVerificationRetries: config.maxVerificationRetries ?? 3,
-    maxImageBytes: config.maxImageBytes ?? 3_500_000,
-    ...(config.baseUrl === undefined ? {} : { baseUrl: config.baseUrl }),
-    ...(config.apiKey === undefined ? {} : { apiKey: config.apiKey }),
-  }),
-);
-export type ArmConfig = z.infer<typeof ArmConfigSchema>;
-export type ArmConfigOverrides = z.infer<typeof ArmConfigOverridesSchema>;
+export {
+  type ArmConfig,
+  type ArmConfigOverrides,
+  ArmConfigOverridesSchema,
+  ArmConfigSchema,
+  type ReasoningEffort,
+  ReasoningEffortSchema,
+} from "./arm-config-schema";
 
 export function resolveStateRoot(env: NodeJS.ProcessEnv = process.env): string {
   return path.resolve(env.ARM_STATE_DIR || path.join(homedir(), ".arm"));
@@ -76,10 +42,11 @@ export async function loadArmConfigOverrides(
 export async function loadArmConfig(
   workspaceRoot: string,
   stateRoot = resolveStateRoot(),
+  overrides?: ArmConfigOverrides,
 ): Promise<ArmConfig> {
   const global = await loadArmConfigOverrides({ stateRoot });
   const workspace = await loadArmConfigOverrides({ workspaceRoot });
-  return ArmConfigSchema.parse({ ...global, ...workspace });
+  return ArmConfigSchema.parse({ ...global, ...workspace, ...overrides });
 }
 
 export async function saveArmConfig(

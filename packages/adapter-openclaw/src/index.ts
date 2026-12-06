@@ -1,18 +1,19 @@
+import { homedir } from "node:os";
 import path from "node:path";
-import type {
-  ArmRuntime,
-  JsonlLineNormalizer,
-  NativeTrajectoryReader,
-} from "@windki/arm-core";
 import {
+  ArmConfigOverridesSchema,
+  ArmRuntime,
   asRecord,
   JsonlTrajectoryReader,
-  normalizeMessageBlocks,
+  type NativeTrajectoryReader,
+  normalizedPath,
+  normalizeStandardMessageRecord,
+  RuntimeSessions,
+  SessionIdSchema,
 } from "@windki/arm-core";
-import { z } from "zod";
 
 export interface OpenClawPluginApi {
-  readonly runtime?: ArmRuntime;
+  readonly runtime?: unknown;
   readonly pluginConfig?: unknown;
   on(
     event: string,
@@ -27,46 +28,9 @@ export interface OpenClawPluginEntry {
   register(api: OpenClawPluginApi): void;
 }
 
-export const OpenClawPluginConfigSchema = z.strictObject({
-  memorizerProvider: z
-    .enum(["openai", "anthropic", "openai-compatible"])
-    .default("openai"),
-  memorizerModel: z.string().optional(),
-  baseUrl: z.url().optional(),
-  apiKeyEnv: z.string().default("OPENAI_API_KEY"),
-  memoryScope: z.enum(["workspace", "session"]).default("workspace"),
-  maxDeltaChars: z.number().int().positive().default(6000),
-  maxActiveLines: z.number().int().positive().default(300),
-  maxActiveBytes: z.number().int().positive().default(32768),
-  maxVerificationRetries: z.number().int().nonnegative().default(3),
-});
+export const OpenClawPluginConfigSchema = ArmConfigOverridesSchema;
 
-export const OpenClawJsonlNormalizer: JsonlLineNormalizer = (value) => {
-  if (value === null || typeof value !== "object" || Array.isArray(value))
-    return null;
-  const input = asRecord(value);
-  if (!input) return null;
-  const inputRecord = input as {
-    role?: unknown;
-    content?: unknown;
-    text?: unknown;
-    message?: unknown;
-  };
-  const nested = asRecord(inputRecord.message) as
-    | { role?: unknown; content?: unknown; text?: unknown }
-    | undefined;
-  const record = nested ?? inputRecord;
-  const role = record.role;
-  if (
-    role !== "user" &&
-    role !== "assistant" &&
-    role !== "tool" &&
-    role !== "system"
-  )
-    return null;
-  const parts = normalizeMessageBlocks(record.content ?? record.text);
-  return parts.length === 0 ? null : { role, parts };
-};
+export const OpenClawJsonlNormalizer = normalizeStandardMessageRecord;
 
 export interface OpenClawTrajectoryReaderOptions {
   readonly sourceId: string;
@@ -88,17 +52,20 @@ export function resolveOpenClawSessionFile(input: {
   readonly agentId: string;
   readonly sessionId: string;
 }): string {
-  if (input.sessionFile) return path.resolve(input.sessionFile);
+  const sessionId = SessionIdSchema.parse(input.sessionId);
+  const agentId = SessionIdSchema.parse(input.agentId);
+  const sessionFile = input.sessionFile?.trim();
+  if (sessionFile) return path.resolve(sessionFile);
   const stateDir =
-    process.env.OPENCLAW_STATE_DIR ??
-    input.stateDir ??
-    path.join(process.env.USERPROFILE ?? process.env.HOME ?? ".", ".openclaw");
-  return path.join(
+    input.stateDir?.trim() ||
+    process.env.OPENCLAW_STATE_DIR?.trim() ||
+    path.join(homedir(), ".openclaw");
+  return path.resolve(
     stateDir,
     "agents",
-    input.agentId,
+    agentId,
     "sessions",
-    `${input.sessionId}.jsonl`,
+    `${sessionId}.jsonl`,
   );
 }
 
@@ -112,108 +79,200 @@ function contextValue(
     : fallback;
 }
 
-export function bindPluginRuntime(runtime: ArmRuntime): OpenClawPluginEntry {
-  boundRuntime = runtime;
-  return definePluginEntry(runtime);
-}
-
-let boundRuntime: ArmRuntime | undefined;
-
-export function definePluginEntry(runtime: ArmRuntime): OpenClawPluginEntry {
+export function definePluginEntry(runtime?: ArmRuntime): OpenClawPluginEntry {
   return {
     id: "arm-memory",
     name: "ARM Background Memory",
     description: "Asynchronous ARM memory integration",
     register(api) {
-      OpenClawPluginConfigSchema.parse(
-        api.pluginConfig === undefined ? {} : api.pluginConfig,
+      const overrides = OpenClawPluginConfigSchema.parse(
+        api.pluginConfig ?? {},
       );
-      const pulledTurns = new Map<string, Promise<unknown>>();
-      const readers = new Map<
-        string,
-        { readonly filename: string; readonly reader: NativeTrajectoryReader }
-      >();
-      const pull = (turnId: string, sessionId: string) => {
-        let result = pulledTurns.get(turnId);
-        if (!result) {
-          result = runtime
-            .pullDelta("openclaw", sessionId)
-            .then((delta) =>
-              delta === null ? undefined : { prependContext: delta },
-            )
-            .catch((cause: unknown) => {
-              pulledTurns.delete(turnId);
-              throw cause;
-            });
-          pulledTurns.set(turnId, result);
-        }
-        return result;
+      // 宿主的 api.runtime 提供 OpenClaw 接口，只有传入 ArmRuntime 时才直接复用。
+      const injectedRuntime =
+        api.runtime instanceof ArmRuntime ? api.runtime : runtime;
+      const sessions = new RuntimeSessions(injectedRuntime, overrides);
+      const readerFilenames = new WeakMap<ArmRuntime, Map<string, string>>();
+      type PreTurnHook = "before_prompt_build" | "before_agent_start";
+      type PulledTurn = {
+        id: string;
+        hook: PreTurnHook;
+        paired: boolean;
+        timer: ReturnType<typeof setTimeout>;
       };
-      api.on("before_prompt_build", async (_event, context) => {
-        const sessionId =
-          typeof context.sessionId === "string"
-            ? context.sessionId
-            : "openclaw";
-        const runId = contextValue(context, "runId", sessionId);
-        const turnId = contextValue(context, "turnId", runId);
-        if (pulledTurns.has(turnId)) return undefined;
-        return pull(turnId, sessionId);
-      });
-      api.on("before_agent_start", async (_event, context) => {
-        const sessionId =
-          typeof context.sessionId === "string"
-            ? context.sessionId
-            : "openclaw";
-        const runId = contextValue(context, "runId", sessionId);
-        const turnId = contextValue(context, "turnId", runId);
-        if (pulledTurns.has(turnId)) {
-          pulledTurns.delete(turnId);
-          return undefined;
+      const pulledTurns = new Map<string, Map<string, PulledTurn>>();
+      const sessionWorkspaces = new Map<string, Set<string>>();
+
+      const scope = (
+        event: unknown,
+        context: Record<string, unknown>,
+        rememberWorkspace = true,
+      ) => {
+        const payload = asRecord(event) ?? {};
+        const sessionId = SessionIdSchema.parse(
+          contextValue(
+            context,
+            "sessionId",
+            contextValue(payload, "sessionId", "openclaw"),
+          ),
+        );
+        const explicitWorkspace = contextValue(
+          context,
+          "workspaceDir",
+          contextValue(context, "workspaceRoot", ""),
+        );
+        const trackedWorkspaces = sessionWorkspaces.get(sessionId);
+        const workspaceRoot = path.resolve(
+          explicitWorkspace ||
+            ([...(trackedWorkspaces ?? [])].at(-1) ?? process.cwd()),
+        );
+        if (rememberWorkspace) {
+          const workspaces = trackedWorkspaces ?? new Set<string>();
+          const root = normalizedPath(workspaceRoot);
+          workspaces.delete(root);
+          workspaces.add(root);
+          sessionWorkspaces.set(sessionId, workspaces);
         }
-        return pull(turnId, sessionId);
+        const turnId =
+          contextValue(context, "runId", "") ||
+          contextValue(payload, "runId", "") ||
+          contextValue(context, "turnId", "") ||
+          contextValue(payload, "turnId", "");
+        const key = JSON.stringify([normalizedPath(workspaceRoot), sessionId]);
+        return { workspaceRoot, explicitWorkspace, sessionId, turnId, key };
+      };
+
+      const forgetTurn = (key: string, turn: PulledTurn | undefined) => {
+        const turns = pulledTurns.get(key);
+        if (!turn || !turns || turns.get(turn.id) !== turn) return;
+        clearTimeout(turn.timer);
+        turns.delete(turn.id);
+        if (turns.size === 0) pulledTurns.delete(key);
+      };
+
+      const beforeTurn = async (
+        hook: PreTurnHook,
+        event: unknown,
+        context: Record<string, unknown>,
+      ) => {
+        const { workspaceRoot, sessionId, turnId, key } = scope(event, context);
+        const turns = pulledTurns.get(key) ?? new Map<string, PulledTurn>();
+        const exact = turnId ? turns.get(turnId) : undefined;
+        if (exact) {
+          if (exact.hook !== hook) exact.paired = true;
+          return;
+        }
+        const previous = [...turns.values()].at(-1);
+        if (
+          previous &&
+          (!previous.id || !turnId) &&
+          previous.hook !== hook &&
+          !previous.paired
+        ) {
+          previous.paired = true;
+          if (!previous.id && turnId) {
+            turns.delete("");
+            previous.id = turnId;
+            turns.set(turnId, previous);
+          }
+          return;
+        }
+        if (!turnId) forgetTurn(key, turns.get(""));
+        // 回合中止后可能没有 agent_end，定时清理与该回合关联的记录。
+        const turn: PulledTurn = {
+          id: turnId,
+          hook,
+          paired: false,
+          timer: setTimeout(() => forgetTurn(key, turn), 120_000).unref(),
+        };
+        turns.set(turnId, turn);
+        pulledTurns.set(key, turns);
+        try {
+          const delta = await sessions.run(workspaceRoot, sessionId, (active) =>
+            active.pullDelta("openclaw", sessionId),
+          );
+          return delta == null ? undefined : { prependContext: delta };
+        } catch (cause) {
+          forgetTurn(key, turn);
+          throw cause;
+        }
+      };
+      api.on("before_prompt_build", (event, context) =>
+        beforeTurn("before_prompt_build", event, context),
+      );
+      api.on("before_agent_start", (event, context) =>
+        beforeTurn("before_agent_start", event, context),
+      );
+      api.on("session_end", async (event, context) => {
+        const { sessionId, workspaceRoot, explicitWorkspace } = scope(
+          event,
+          context,
+          false,
+        );
+        const tracked = sessionWorkspaces.get(sessionId);
+        const workspaces = explicitWorkspace
+          ? [workspaceRoot]
+          : tracked?.size
+            ? [...tracked]
+            : [process.cwd()];
+        if (explicitWorkspace) {
+          tracked?.delete(normalizedPath(workspaceRoot));
+          if (tracked?.size === 0) sessionWorkspaces.delete(sessionId);
+        } else {
+          sessionWorkspaces.delete(sessionId);
+        }
+        await Promise.all(
+          workspaces.map(async (root) => {
+            const key = JSON.stringify([normalizedPath(root), sessionId]);
+            for (const turn of pulledTurns.get(key)?.values() ?? [])
+              forgetTurn(key, turn);
+            await sessions.endSession(root, sessionId, async (active) => {
+              readerFilenames.delete(active);
+            });
+          }),
+        );
       });
-      api.on("agent_end", (_event, context) => {
-        const sessionId = contextValue(context, "sessionId", "openclaw");
-        const runId = contextValue(context, "runId", sessionId);
-        pulledTurns.delete(contextValue(context, "turnId", runId));
+      api.on("agent_end", async (event, context) => {
+        const { workspaceRoot, sessionId, turnId, key } = scope(event, context);
+        const turns = pulledTurns.get(key);
+        if (turns)
+          forgetTurn(
+            key,
+            turnId
+              ? (turns.get(turnId) ?? turns.get(""))
+              : [...turns.values()].at(-1),
+          );
         const agentId = contextValue(context, "agentId", "main");
+        const sessionFile = contextValue(context, "sessionFile", "").trim();
+        const stateDir = contextValue(context, "stateDir", "").trim();
         const filename = resolveOpenClawSessionFile({
           sessionId,
           agentId,
-          ...(typeof context.sessionFile === "string"
-            ? { sessionFile: context.sessionFile }
-            : {}),
-          ...(typeof context.stateDir === "string"
-            ? { stateDir: context.stateDir }
-            : {}),
+          ...(sessionFile && { sessionFile }),
+          ...(stateDir && { stateDir }),
         });
-        let cached = readers.get(sessionId);
-        if (!cached || cached.filename !== path.resolve(filename)) {
-          cached = {
-            filename: path.resolve(filename),
-            reader: createOpenClawTrajectoryReader({
+        await sessions.run(workspaceRoot, sessionId, async (active) => {
+          if (!active.config.enabled) return;
+          let runtimeReaders = readerFilenames.get(active);
+          if (!runtimeReaders) {
+            runtimeReaders = new Map();
+            readerFilenames.set(active, runtimeReaders);
+          }
+          if (runtimeReaders.get(key) !== filename) {
+            const reader = createOpenClawTrajectoryReader({
               sourceId: sessionId,
               sessionFile: filename,
-            }),
-          };
-          readers.set(sessionId, cached);
-        }
-        runtime.registerReader(cached.reader);
-        void runtime.notifyTrajectory(sessionId).catch(() => undefined);
+            });
+            await sessions.bindReader(workspaceRoot, sessionId, reader);
+            runtimeReaders.set(key, filename);
+          }
+          await active.notifyTrajectory(sessionId);
+        });
       });
     },
   };
 }
 
-export const openclawPlugin: OpenClawPluginEntry = {
-  id: "arm-memory",
-  name: "ARM Background Memory",
-  description: "Asynchronous ARM memory integration",
-  register(api) {
-    const runtime = api.runtime ?? boundRuntime;
-    if (!runtime) throw new Error("OpenClaw ARM runtime has not been bound");
-    definePluginEntry(runtime).register(api);
-  },
-};
+export const openclawPlugin = definePluginEntry();
 
 export { openclawPlugin as default };

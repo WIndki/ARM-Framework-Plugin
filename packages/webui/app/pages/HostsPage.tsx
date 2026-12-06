@@ -11,12 +11,13 @@ import {
   Waves,
   Workflow,
 } from "lucide-react";
-import { Badge } from "@/app/components/ui/Badge";
-import { Card, CardBody, CardHeader } from "@/app/components/ui/Card";
-import { CopyButton } from "@/app/components/ui/CopyButton";
-import { EmptyState } from "@/app/components/ui/EmptyState";
-import { useI18n } from "@/app/lib/i18n";
-import type { HostStatus } from "@/app/lib/types";
+import type { HostStatus } from "@/contracts";
+import { Alert } from "../components/ui/Alert";
+import { Badge } from "../components/ui/Badge";
+import { Card, CardBody, CardHeader } from "../components/ui/Card";
+import { CopyButton } from "../components/ui/CopyButton";
+import { EmptyState } from "../components/ui/EmptyState";
+import { useI18n } from "../lib/i18n";
 
 const hosts = {
   dsh: { icon: Waves, note: "dshSetup" },
@@ -47,7 +48,7 @@ export function HostsPage({
           title={t("installAll")}
           subtitle={
             <div className="flex flex-wrap gap-2">
-              <Badge icon={CircleCheck} tone="active">
+              <Badge icon={CircleCheck} tone="success">
                 {t("installed")} ·{" "}
                 {records.filter((host) => host.installed).length}
               </Badge>
@@ -57,7 +58,12 @@ export function HostsPage({
               </Badge>
             </div>
           }
-          action={<CopyButton value="arm install all" />}
+          action={
+            <CopyButton
+              value="arm install all"
+              label={t("copyInstallCommand")}
+            />
+          }
         />
         <CardBody>
           <code className="text-sm">arm install all</code>
@@ -75,10 +81,10 @@ export function HostsPage({
                   <Badge
                     tone={
                       host.installed
-                        ? "active"
+                        ? "success"
                         : host.detected
-                          ? "neutral"
-                          : "stale"
+                          ? "warning"
+                          : "neutral"
                     }
                     icon={
                       host.installed
@@ -100,6 +106,7 @@ export function HostsPage({
               />
               <CardBody className="grid gap-3">
                 <p className="text-sm text-muted">{t(note)}</p>
+                {host.note && <Alert>{host.note}</Alert>}
                 <Command
                   label={t("targetPath")}
                   icon={FolderCog}
@@ -140,7 +147,7 @@ function Command({
         <div className="text-xs font-medium text-muted">{label}</div>
         <code className="wrap-anywhere text-xs">{value}</code>
       </div>
-      <CopyButton value={value} />
+      <CopyButton value={value} label={label} />
     </div>
   );
 }

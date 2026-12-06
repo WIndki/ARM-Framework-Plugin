@@ -2,8 +2,8 @@ import path from "node:path";
 import {
   JsonlTrajectoryReader,
   type NativeTrajectoryReader,
+  normalizeStandardMessageRecord,
 } from "@windki/arm-core";
-import { ClaudeJsonlNormalizer } from "./normalizer";
 
 export interface ClaudeTrajectoryReaderOptions {
   readonly sourceId: string;
@@ -15,6 +15,6 @@ export function createClaudeTrajectoryReader(
   return new JsonlTrajectoryReader(
     options.sourceId,
     path.resolve(options.transcriptPath),
-    ClaudeJsonlNormalizer,
+    normalizeStandardMessageRecord,
   );
 }

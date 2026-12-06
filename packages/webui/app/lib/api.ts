@@ -1,18 +1,32 @@
-import type {
-  ArchiveResponse,
-  ChangelogEntry,
-  ConfigResponse,
-  ConfigUpdate,
-  ConnectionRequest,
-  ConnectionTestResult,
-  HostStatus,
-  MemoryResponse,
-  RuntimeRequest,
-  StatusResponse,
-  TelemetryRecord,
-  VerificationResult,
-  WorkspaceScope,
-} from "./types";
+import {
+  ArchiveResponseSchema,
+  ChangelogResponseSchema,
+  ConfigResponseSchema,
+  ConfigSaveResponseSchema,
+  type ConfigUpdate,
+  type ConnectionRequest,
+  ConnectionResponseSchema,
+  type DrainRequest,
+  DrainResponseSchema,
+  HostListResponseSchema,
+  LocateBlockResponseSchema,
+  MemoryResponseSchema,
+  ProvenanceResponseSchema,
+  type RuntimeRequest,
+  StatusResponseSchema,
+  type TelemetryQuery,
+  TelemetryResponseSchema,
+  VerifyResponseSchema,
+  type WorkspaceScope,
+} from "@/contracts";
+
+interface RequestOptions {
+  readonly signal?: AbortSignal;
+}
+
+interface ListOptions extends RequestOptions {
+  readonly limit?: number;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -24,7 +38,11 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
+async function request<T>(
+  url: string,
+  schema: { parse: (data: unknown) => T },
+  options?: RequestInit,
+): Promise<T> {
   const response = await fetch(url, { ...options, cache: "no-store" });
   if (!response.ok) {
     const type = response.headers.get("content-type");
@@ -40,19 +58,17 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
         : response.statusText;
     throw new ApiError(response.status, message || "Request failed");
   }
-  return response.json();
+  return schema.parse(await response.json());
 }
 
 function scoped(
   route: string,
   { workspace, session }: WorkspaceScope,
-  asset?: string,
+  params = new URLSearchParams(),
 ) {
-  const params = new URLSearchParams();
   if (workspace) params.set("workspace", workspace);
   if (session) params.set("session", session);
-  if (asset !== undefined) params.set("path", asset);
-  return params.size ? route + "?" + params.toString() : route;
+  return params.size ? `${route}?${params}` : route;
 }
 
 function json(method: "POST" | "PUT", body: unknown): RequestInit {
@@ -64,38 +80,100 @@ function json(method: "POST" | "PUT", body: unknown): RequestInit {
 }
 
 export function assetUrl(path: string, scope: WorkspaceScope = {}): string {
-  return scoped("/api/asset", scope, path);
+  return scoped("/api/asset", scope, new URLSearchParams({ path }));
 }
 
 export const api = {
-  config: (scope: WorkspaceScope = {}) =>
-    request<ConfigResponse>(scoped("/api/config", scope)),
-  saveConfig: (input: ConfigUpdate) =>
-    request<{ ok: true; config: ConfigResponse["global"] }>(
-      "/api/config",
-      json("PUT", input),
+  config: (scope: WorkspaceScope = {}, options?: RequestOptions) =>
+    request(scoped("/api/config", scope), ConfigResponseSchema, options),
+  saveConfig: (input: ConfigUpdate, options?: RequestOptions) =>
+    request("/api/config", ConfigSaveResponseSchema, {
+      ...json("PUT", input),
+      ...options,
+    }),
+  testConnection: (input: ConnectionRequest, options?: RequestOptions) =>
+    request("/api/config/test-connection", ConnectionResponseSchema, {
+      ...json("POST", input),
+      ...options,
+    }),
+  memory: (scope: WorkspaceScope = {}, options?: RequestOptions) =>
+    request(scoped("/api/memory", scope), MemoryResponseSchema, options),
+  archive: (
+    filename: string,
+    scope: WorkspaceScope = {},
+    options?: RequestOptions,
+  ) =>
+    request(
+      scoped(`/api/memory/archive/${encodeURIComponent(filename)}`, scope),
+      ArchiveResponseSchema,
+      options,
     ),
-  testConnection: (input: ConnectionRequest) =>
-    request<ConnectionTestResult>(
-      "/api/config/test-connection",
-      json("POST", input),
+  provenance: (
+    fileName: string,
+    id: string,
+    scope: WorkspaceScope = {},
+    options?: RequestOptions,
+  ) =>
+    request(
+      scoped(
+        "/api/memory/provenance",
+        scope,
+        new URLSearchParams({ fileName, id }),
+      ),
+      ProvenanceResponseSchema,
+      options,
     ),
-  memory: (scope: WorkspaceScope = {}) =>
-    request<MemoryResponse>(scoped("/api/memory", scope)),
-  archive: (filename: string, scope: WorkspaceScope = {}) =>
-    request<ArchiveResponse>(
-      scoped("/api/memory/archive/" + encodeURIComponent(filename), scope),
+  locateBlock: (
+    id: string,
+    scope: WorkspaceScope = {},
+    options?: RequestOptions,
+  ) =>
+    request(
+      scoped("/api/memory/locate", scope, new URLSearchParams({ id })),
+      LocateBlockResponseSchema,
+      options,
     ),
-  changelog: (scope: WorkspaceScope = {}) =>
-    request<ChangelogEntry[]>(scoped("/api/changelog", scope)),
-  status: (scope: WorkspaceScope = {}) =>
-    request<StatusResponse>(scoped("/api/status", scope)),
-  telemetry: (scope: WorkspaceScope = {}) =>
-    request<TelemetryRecord[]>(scoped("/api/telemetry", scope)),
-  hosts: (scope: WorkspaceScope = {}) =>
-    request<{ hosts: HostStatus[] }>(scoped("/api/hosts", scope)),
-  verify: (input: RuntimeRequest) =>
-    request<VerificationResult>("/api/verify", json("POST", input)),
-  drain: (input: RuntimeRequest & { timeoutMs?: number }) =>
-    request<{ ok: true }>("/api/drain", json("POST", input)),
+  changelog: (
+    scope: WorkspaceScope = {},
+    { limit = 200, ...options }: ListOptions = {},
+  ) =>
+    request(
+      scoped(
+        "/api/changelog",
+        scope,
+        new URLSearchParams({ limit: String(limit) }),
+      ),
+      ChangelogResponseSchema,
+      options,
+    ),
+  status: (scope: WorkspaceScope = {}, options?: RequestOptions) =>
+    request(scoped("/api/status", scope), StatusResponseSchema, options),
+  telemetry: (
+    scope: WorkspaceScope = {},
+    {
+      limit = 200,
+      event,
+      ...options
+    }: ListOptions & Pick<TelemetryQuery, "event"> = {},
+  ) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (event !== undefined) params.set("event", event);
+    return request(
+      scoped("/api/telemetry", scope, params),
+      TelemetryResponseSchema,
+      options,
+    );
+  },
+  hosts: (scope: WorkspaceScope = {}, options?: RequestOptions) =>
+    request(scoped("/api/hosts", scope), HostListResponseSchema, options),
+  verify: (input: RuntimeRequest, options?: RequestOptions) =>
+    request("/api/verify", VerifyResponseSchema, {
+      ...json("POST", input),
+      ...options,
+    }),
+  drain: (input: DrainRequest, options?: RequestOptions) =>
+    request("/api/drain", DrainResponseSchema, {
+      ...json("POST", input),
+      ...options,
+    }),
 };

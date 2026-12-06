@@ -1,4 +1,3 @@
-export { HermesHookInputSchema, registerHermesHooks } from "./hooks";
 export {
   createHermesTrajectoryReader,
   HermesSqliteTrajectoryReader,

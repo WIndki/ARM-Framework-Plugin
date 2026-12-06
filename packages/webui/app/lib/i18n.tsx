@@ -1,5 +1,12 @@
 import type { ReactNode } from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
 type Locale = "en" | "zh-CN";
 
@@ -12,7 +19,6 @@ const en = {
   settings: "Settings",
   workspace: "Workspace",
   session: "Session",
-  memoryVersion: "Memory version",
   semantic: "Semantic",
   episodic: "Episodic",
   archives: "Archives",
@@ -21,7 +27,6 @@ const en = {
   close: "Close",
   dismiss: "Dismiss",
   noResults: "No results",
-  noMemory: "No memory records yet",
   noBatches: "No batches yet",
   noChanges: "No revisions yet",
   noLinks: "No linked records",
@@ -43,8 +48,10 @@ const en = {
   copy: "Copy",
   copied: "Copied to clipboard",
   copyFailed: "Could not copy to clipboard",
+  copyInstallCommand: "Copy install command",
   diagnostics: "Runtime diagnostics",
   daemonOnline: "Daemon online",
+  daemonUnknown: "Daemon status unavailable",
   daemonOffline: "Daemon offline",
   hookEvents: "Hook events",
   lastNotify: "Last notification",
@@ -54,7 +61,6 @@ const en = {
   drain: "Drain",
   bytes: "Byte offset",
   lag: "Line lag",
-  inflight: "In flight",
   provenance: "Provenance",
   incoming: "Incoming references",
   outgoing: "Outgoing references",
@@ -69,11 +75,9 @@ const en = {
   provider: "Provider",
   model: "Model",
   reasoningEffort: "Reasoning effort",
-  save: "Save",
   testConnection: "Test connection",
   install: "Install",
   uninstall: "Uninstall",
-  loaded: "Connected",
   unavailable: "Unavailable",
   navigation: "Console navigation",
   monitor: "Monitor",
@@ -82,6 +86,8 @@ const en = {
   collapseNav: "Collapse sidebar",
   expandNav: "Expand sidebar",
   optionalSession: "Session ID (optional)",
+  invalidSessionId:
+    "Use only letters, numbers, underscores, and hyphens in the session ID.",
   apply: "Apply",
   refresh: "Refresh",
   loading: "Loading…",
@@ -108,8 +114,10 @@ const en = {
   frontmatter: "Frontmatter",
   version: "Version",
   status: "Status",
+  statusLoadFailed: "Could not load runtime status.",
   prev: "Previous archive",
   archiveIndex: "Archive index",
+  malformedMemory: "Invalid memory entries",
   anchorUnavailable: "Anchor unavailable",
   assetPreview: "Image preview",
   openImage: "Open image in new tab",
@@ -156,6 +164,7 @@ const en = {
   globalInheritance: "Global settings apply unless a workspace overrides them.",
   effectiveValue: "Effective",
   inherit: "Inherit / default",
+  resetToInherit: "Reset to inherit",
   memorizerSettings: "Memorizer",
   memoryEnabled: "Memory processing",
   enabled: "Enabled",
@@ -187,6 +196,20 @@ const en = {
     "Could not apply these settings. Check the values and try again.",
   connectionOk: "Connection successful",
   connectionFailed: "Connection failed",
+  providerConnectionSucceeded: "Provider connection succeeded",
+  providerBaseUrlRequired: "baseUrl is required for openai-compatible",
+  providerRequestTimedOut: "Provider request timed out",
+  milliseconds: "ms",
+  hintNoHooks:
+    "No host hook events have arrived. Check the host hook installation.",
+  hintDisabled: "Memory processing is disabled in configuration.",
+  hintBusy: "A background memory batch is running.",
+  hintBatchFailed:
+    "The latest batch did not commit. Review diagnostics or run verification.",
+  hintPending:
+    "Trajectory units are waiting for consolidation. Run drain to process them.",
+  hintPendingOffline:
+    "Trajectory units are waiting for consolidation. Start the daemon and notify it of the pending trajectories.",
 };
 
 const zh: Record<keyof typeof en, string> = {
@@ -198,7 +221,6 @@ const zh: Record<keyof typeof en, string> = {
   settings: "设置",
   workspace: "工作区",
   session: "会话",
-  memoryVersion: "记忆版本",
   semantic: "语义",
   episodic: "情景",
   archives: "归档",
@@ -207,7 +229,6 @@ const zh: Record<keyof typeof en, string> = {
   close: "关闭",
   dismiss: "关闭通知",
   noResults: "没有结果",
-  noMemory: "暂无记忆记录",
   noBatches: "暂无批次",
   noChanges: "暂无修订记录",
   noLinks: "暂无关联记录",
@@ -229,8 +250,10 @@ const zh: Record<keyof typeof en, string> = {
   copy: "复制",
   copied: "已复制到剪贴板",
   copyFailed: "无法复制到剪贴板",
+  copyInstallCommand: "复制安装命令",
   diagnostics: "运行诊断",
   daemonOnline: "守护进程在线",
+  daemonUnknown: "无法获取守护进程状态",
   daemonOffline: "守护进程离线",
   hookEvents: "回调事件",
   lastNotify: "最近通知",
@@ -240,7 +263,6 @@ const zh: Record<keyof typeof en, string> = {
   drain: "等待队列完成",
   bytes: "字节位置",
   lag: "积压行数",
-  inflight: "处理中",
   provenance: "来源",
   incoming: "引用此记录",
   outgoing: "引用的记录",
@@ -255,11 +277,9 @@ const zh: Record<keyof typeof en, string> = {
   provider: "服务商",
   model: "模型",
   reasoningEffort: "推理强度",
-  save: "保存",
   testConnection: "测试连接",
   install: "安装",
   uninstall: "卸载",
-  loaded: "已连接",
   unavailable: "无法连接",
   navigation: "控制台导航",
   monitor: "监控",
@@ -268,6 +288,7 @@ const zh: Record<keyof typeof en, string> = {
   collapseNav: "收起侧栏",
   expandNav: "展开侧栏",
   optionalSession: "会话 ID（可选）",
+  invalidSessionId: "会话 ID 只能包含英文字母、数字、下划线和连字符。",
   apply: "应用",
   refresh: "刷新",
   loading: "正在加载…",
@@ -292,8 +313,10 @@ const zh: Record<keyof typeof en, string> = {
   frontmatter: "文件元数据",
   version: "版本",
   status: "状态",
+  statusLoadFailed: "无法加载运行状态。",
   prev: "上一归档",
   archiveIndex: "归档索引",
+  malformedMemory: "格式无效的记忆条目",
   anchorUnavailable: "无法定位锚点",
   assetPreview: "图片预览",
   openImage: "在新标签页打开图片",
@@ -338,6 +361,7 @@ const zh: Record<keyof typeof en, string> = {
   globalInheritance: "全局设置适用于没有配置覆盖的工作区。",
   effectiveValue: "当前生效值",
   inherit: "继承或使用默认值",
+  resetToInherit: "重置为继承",
   memorizerSettings: "记忆模型",
   memoryEnabled: "记忆处理",
   enabled: "已启用",
@@ -368,9 +392,37 @@ const zh: Record<keyof typeof en, string> = {
   settingsRequestError: "无法应用这些设置，请检查输入后重试。",
   connectionOk: "连接成功",
   connectionFailed: "连接失败",
+  providerConnectionSucceeded: "已连接模型服务",
+  providerBaseUrlRequired: "使用 openai-compatible 时需要配置 baseUrl",
+  providerRequestTimedOut: "模型服务请求超时",
+  milliseconds: "毫秒",
+  hintNoHooks: "尚未收到宿主回调，请检查宿主安装配置。",
+  hintDisabled: "配置中的记忆处理已关闭。",
+  hintBusy: "后台记忆任务正在运行。",
+  hintBatchFailed: "最近的后台任务未提交，请查看诊断或运行校验。",
+  hintPending: "轨迹数据等待处理，请运行 drain。",
+  hintPendingOffline: "请启动守护进程并发送待处理轨迹的通知。",
 };
 
 type Message = keyof typeof en;
+const connectionMessages = new Map<string, Message>([
+  [en.providerConnectionSucceeded, "providerConnectionSucceeded"],
+  [en.providerBaseUrlRequired, "providerBaseUrlRequired"],
+  ["The operation was aborted due to timeout", "providerRequestTimedOut"],
+]);
+
+export function localizeConnectionMessage(
+  message: string,
+  t: (key: Message) => string,
+  locale: Locale,
+): string {
+  const missingApiKeyPrefix = "Missing API key in ";
+  if (locale === "zh-CN" && message.startsWith(missingApiKeyPrefix))
+    return `环境变量 ${message.slice(missingApiKeyPrefix.length)} 缺少 API 密钥`;
+  const key = connectionMessages.get(message);
+  return key === undefined ? message : t(key);
+}
+
 const I18nContext = createContext<{
   locale: Locale;
   setLocale: (locale: Locale) => void;
@@ -378,19 +430,25 @@ const I18nContext = createContext<{
 } | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocale] = useState<Locale>(() =>
-    localStorage.getItem("arm-locale") === "zh-CN" ? "zh-CN" : "en",
-  );
+  const [locale, setLocale] = useState<Locale>(() => {
+    try {
+      return localStorage.getItem("arm-locale") === "zh-CN" ? "zh-CN" : "en";
+    } catch {
+      return "en";
+    }
+  });
   useEffect(() => {
     document.documentElement.lang = locale;
-    localStorage.setItem("arm-locale", locale);
+    try {
+      localStorage.setItem("arm-locale", locale);
+    } catch {
+      return;
+    }
   }, [locale]);
   const dictionary = locale === "en" ? en : zh;
-  return (
-    <I18nContext value={{ locale, setLocale, t: (key) => dictionary[key] }}>
-      {children}
-    </I18nContext>
-  );
+  const t = useCallback((key: Message) => dictionary[key], [dictionary]);
+  const value = useMemo(() => ({ locale, setLocale, t }), [locale, t]);
+  return <I18nContext value={value}>{children}</I18nContext>;
 }
 
 export function useI18n() {

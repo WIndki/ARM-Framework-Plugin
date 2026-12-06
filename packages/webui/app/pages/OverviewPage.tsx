@@ -6,32 +6,29 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { DiagnosticsBanner } from "@/app/components/arm/DiagnosticsBanner";
-import type { AnchorHandler } from "@/app/components/arm/MarkdownPreview";
-import { MarkdownPreview } from "@/app/components/arm/MarkdownPreview";
-import { TrendChart } from "@/app/components/arm/TrendChart";
-import { Badge } from "@/app/components/ui/Badge";
-import { Button } from "@/app/components/ui/Button";
-import { Card, CardBody, CardHeader } from "@/app/components/ui/Card";
-import { EmptyState } from "@/app/components/ui/EmptyState";
-import { KpiCard } from "@/app/components/ui/KpiCard";
-import { useI18n } from "@/app/lib/i18n";
 import type {
   MemoryResponse,
   StatusResponse,
   TelemetryRecord,
-} from "@/app/lib/types";
-
-export interface RuntimeActions {
-  onVerify: () => void;
-  onDrain: () => void;
-  pending?: "verify" | "drain";
-}
+  WorkspaceScope,
+} from "@/contracts";
+import { DiagnosticsBanner } from "../components/arm/DiagnosticsBanner";
+import { MarkdownPreview } from "../components/arm/MarkdownPreview";
+import { TrendChart } from "../components/arm/TrendChart";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { Card, CardBody, CardHeader } from "../components/ui/Card";
+import { EmptyState } from "../components/ui/EmptyState";
+import { KpiCard } from "../components/ui/KpiCard";
+import { formatNumber } from "../lib/format";
+import { useI18n } from "../lib/i18n";
+import type { AnchorHandler, RuntimeActions } from "../lib/ui-types";
 
 export function OverviewPage({
   status,
   memory,
   records,
+  scope,
   actions,
   onAnchor,
   onArchives,
@@ -39,16 +36,18 @@ export function OverviewPage({
   status: StatusResponse | undefined;
   memory: MemoryResponse | null | undefined;
   records: readonly TelemetryRecord[];
+  scope: WorkspaceScope;
   actions: RuntimeActions;
   onAnchor: AnchorHandler;
   onArchives: () => void;
 }) {
   const { t, locale } = useI18n();
-  const number = new Intl.NumberFormat(locale);
-  const percent = new Intl.NumberFormat(locale, {
-    style: "percent",
-    maximumFractionDigits: 1,
-  });
+  const number = (value: number) => formatNumber(value, locale);
+  const percent = (value: number) =>
+    formatNumber(value, locale, {
+      style: "percent",
+      maximumFractionDigits: 1,
+    });
   const active = memory?.document.semantics.filter(
     (block) => (block.status ?? "active") === "active",
   );
@@ -75,46 +74,42 @@ export function OverviewPage({
         <KpiCard
           icon={Database}
           label={t("committedVersion")}
-          value={status ? "v" + status.committedVersion : "–"}
+          value={status ? `v${status.committedVersion}` : "–"}
           caption={
-            memory ? memory.fileName + " · " + t("active") : t("uninitialized")
+            memory ? `${memory.fileName} · ${t("active")}` : t("uninitialized")
           }
         />
         <KpiCard
           icon={Sparkles}
-          tone="active"
+          tone="success"
           label={t("activeMemories")}
           value={active?.length ?? "–"}
-          caption={
-            number.format(memory?.document.episodics.length ?? 0) +
-            " " +
-            t("episodic")
-          }
+          caption={`${number(memory?.document.episodics.length ?? 0)} ${t("episodic")}`}
         />
         <KpiCard
           icon={Cpu}
           label={t("cacheEfficiency")}
           value={
             totals.input
-              ? percent.format(Math.min(1, totals.cached / totals.input))
+              ? percent(Math.min(1, totals.cached / totals.input))
               : "–"
           }
-          caption={t("totalTokens") + " · " + number.format(totals.tokens)}
+          caption={`${t("totalTokens")} · ${number(totals.tokens)}`}
         />
         <KpiCard
           icon={ShieldCheck}
-          tone="active"
+          tone="success"
           label={t("latencyVerification")}
           value={
             batch.length
-              ? number.format(Math.round(latency / batch.length)) + " ms"
+              ? `${number(Math.round(latency / batch.length))} ${t("milliseconds")}`
               : "–"
           }
           caption={
             t("verificationPasses") +
             " · " +
-            number.format(totals.pass) +
-            (verified ? " / " + percent.format(totals.pass / verified) : "")
+            number(totals.pass) +
+            (verified ? ` / ${percent(totals.pass / verified)}` : "")
           }
         />
       </div>
@@ -154,7 +149,13 @@ export function OverviewPage({
                     >
                       ^{block.id}
                     </Button>
-                    <MarkdownPreview text={block.text} />
+                    <div className="min-w-0 flex-1">
+                      <MarkdownPreview
+                        text={block.text}
+                        scope={scope}
+                        onAnchor={onAnchor}
+                      />
+                    </div>
                   </li>
                 ))}
             </ul>

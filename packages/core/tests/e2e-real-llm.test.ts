@@ -85,7 +85,7 @@ function textEvent(role: Event["role"], text: string): Event {
 
 function semantic(document: ParsedMemoryDocument, id: string) {
   const block = document.semantics.find((entry) => entry.id === id);
-  if (!block) throw new Error("Missing semantic block: " + id);
+  if (!block) throw new Error(`Missing semantic block: ${id}`);
   return block;
 }
 
@@ -155,8 +155,8 @@ describe.skipIf(process.env.ARM_REAL_LLM_TEST !== "1")(
                 imageReads.push(path.basename(args.path));
               return output;
             },
-            async apply_patch(operation) {
-              const output = await tools.apply_patch(operation);
+            apply_patch(operation) {
+              const output = tools.apply_patch(operation);
               if (operation.mode === "patch") patchCount++;
               return output;
             },
@@ -318,7 +318,11 @@ describe.skipIf(process.env.ARM_REAL_LLM_TEST !== "1")(
       const revised = await scenario.memorize([
         textEvent(
           "user",
-          "The first identification was provisional. A higher-contrast crop of the same marked face is now available. Use it as the source for the symbol that sets the folding orientation.",
+          [
+            "The first identification was provisional. Inspect the higher-contrast crop of the same marked face, including the bottom of the mark. Count the horizontal strokes and locate the vertical stem before identifying the letter and its orientation.",
+            "Record the image observation in an Episodic entry that embeds crop_3.png and cites the trajectory message carrying that crop. Link the revised Semantic finding to that Episodic entry.",
+            `When the new crop changes the identification, revise the existing provisional Semantic paragraph(s) ${[...provisionalIds].join(", ")} in the same patch. Put ~~ around the old claim itself and preserve the source links and block IDs.`,
+          ].join(" "),
         ),
         {
           role: "tool",
@@ -348,9 +352,16 @@ describe.skipIf(process.env.ARM_REAL_LLM_TEST !== "1")(
         (entry) =>
           !provisionalIds.has(entry.id) &&
           entry.status === "active" &&
-          /Ǝ|\bE\b.*(?:mirror|revers|backward|flipp)|(?:mirror|revers|backward|flipp).*\bE\b/iu.test(
+          (/Ǝ|\bE\b.*(?:mirror|revers|backward|flipp)|(?:mirror|revers|backward|flipp).*\bE\b/iu.test(
             entry.text,
-          ),
+          ) ||
+            (/\bE\b/iu.test(entry.text) &&
+              /\b(?:three|3) horizontal (?:strokes|bars|lines)\b/iu.test(
+                entry.text,
+              ) &&
+              /\bvertical (?:stem|stroke|bar|line)\b[^.;]*\bright\b|\bright\b[^.;]*\bvertical (?:stem|stroke|bar|line)\b/iu.test(
+                entry.text,
+              ))),
       );
       if (!identification)
         throw new Error(

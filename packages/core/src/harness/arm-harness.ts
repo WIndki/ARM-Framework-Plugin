@@ -1,17 +1,17 @@
 import { Buffer } from "node:buffer";
 import path from "node:path";
-import matter from "gray-matter";
-import { z } from "zod";
 import type { ArmConfig } from "@/config/arm-config";
+import { parseFrontmatter, stringifyFrontmatter } from "@/fs/yaml-utils";
 import type { MemorizerAgent } from "@/memorizer/memorizer-agent";
-import type { TokenUsage } from "@/memorizer/memorizer-runner";
 import { createMemorizerTools } from "@/memorizer/tools";
 import type { NativeTrajectoryReader } from "@/trajectory/native-reader";
 import type {
   NormalizedTrajectoryEntry,
   SemanticChange,
+  TokenUsage,
   VerificationError,
 } from "@/types/domain";
+import { memoryVersion } from "@/vault/memory-document";
 import type { MemorySnapshot, ObsidianVault } from "@/vault/obsidian-vault";
 import { StagedMemoryTransaction } from "@/vault/staged-memory-transaction";
 import { ProvenanceVerifier } from "@/verifier/provenance-verifier";
@@ -24,10 +24,6 @@ export interface BatchReport {
   readonly verificationRejectCount: number;
   readonly retryCount: number;
   readonly errors: readonly VerificationError[];
-}
-
-export function memoryVersion(content: string): number {
-  return z.int().nonnegative().parse(matter(content).data.version);
 }
 
 // 每次真实批次提交时把当前 sourceId 纳入 frontmatter.trajectory，消除空模板先验误导。
@@ -62,7 +58,6 @@ export class ArmHarness {
     entries: readonly NormalizedTrajectoryEntry[];
     handoff?: string;
     readers: readonly NativeTrajectoryReader[];
-    trajectoryFiles: ReadonlyMap<string, string>;
     committed: MemorySnapshot;
     abortSignal?: AbortSignal;
     commit: (
@@ -71,13 +66,15 @@ export class ArmHarness {
       changes: SemanticChange[],
     ) => Promise<void>;
   }): Promise<BatchReport> {
+    if (this.agent.batchActive)
+      throw new Error("A memorizer batch is already active");
     const { committed, abortSignal } = input;
     const version = memoryVersion(committed.activeContent);
     const transaction = new StagedMemoryTransaction(this.vault, committed);
     const tools = createMemorizerTools({
       workspaceRoot: this.vault.workspaceRoot,
       transaction,
-      trajectoryFiles: input.trajectoryFiles,
+      readers: input.readers,
       maxImageBytes: this.config.maxImageBytes,
     });
     const usage: TokenUsage = {
@@ -94,22 +91,30 @@ export class ArmHarness {
     };
     let errors: VerificationError[] = [];
     let rejected = 0;
+    const bytes = Buffer.byteLength(committed.activeContent);
+    const lines = committed.activeContent.split("\n").length;
+    const { maxEpisodicId, maxSemanticId } =
+      this.vault.scanArchivesForSnapshot(committed);
     try {
       const first = await this.agent.startBatch(
         {
           sourceId: input.sourceId,
           entries: input.entries,
-          memory: committed.activeContent,
+          memory: {
+            memoryPath: path
+              .relative(this.vault.workspaceRoot, this.vault.activeFilename)
+              .replaceAll("\\", "/"),
+            version,
+            lines,
+            bytes,
+            maxEpisodicId,
+            maxSemanticId,
+            rolloverRecommended:
+              bytes > this.config.maxActiveBytes ||
+              lines > this.config.maxActiveLines,
+          },
           ...(input.handoff !== undefined && { handoff: input.handoff }),
           ...(abortSignal && { abortSignal }),
-          memoryPath: path
-            .relative(this.vault.workspaceRoot, this.vault.activeFilename)
-            .replaceAll("\\", "/"),
-          rolloverRecommended:
-            Buffer.byteLength(committed.activeContent) >
-              this.config.maxActiveBytes ||
-            committed.activeContent.split("\n").length >
-              this.config.maxActiveLines,
         },
         tools,
       );
@@ -121,7 +126,7 @@ export class ArmHarness {
           staged.activeContent === committed.activeContent &&
           staged.createdArchive === undefined
         ) {
-          this.agent.finishBatch(committed.activeContent);
+          this.agent.finishBatch();
           return {
             outcome: "unchanged",
             version,
@@ -140,8 +145,8 @@ export class ArmHarness {
         abortSignal?.throwIfAborted();
         if (result.valid) {
           const nextVersion = version + 1;
-          const parsed = matter(staged.activeContent);
-          const activeContent = matter.stringify(parsed.content, {
+          const parsed = parseFrontmatter(staged.activeContent);
+          const activeContent = stringifyFrontmatter(parsed.content, {
             ...parsed.data,
             version: nextVersion,
             trajectory: mergeTrajectoryFrontmatter(
@@ -154,7 +159,7 @@ export class ArmHarness {
             nextVersion,
             result.semanticChanges,
           );
-          this.agent.finishBatch(activeContent);
+          this.agent.finishBatch();
           return {
             outcome: "committed",
             version: nextVersion,

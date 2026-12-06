@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { Badge } from "./Badge";
 
-export interface TabOption<T extends string> {
+interface TabOption<T extends string> {
   id: T;
   label: string;
   icon?: LucideIcon;
@@ -13,14 +13,17 @@ export function Tabs<T extends string>({
   value,
   label,
   onChange,
+  disabled,
 }: {
   items: readonly TabOption<T>[];
   value: T;
   label: string;
   onChange: (value: T) => void;
+  disabled?: boolean;
 }) {
   return (
-    <fieldset className="ui-tabs" aria-label={label}>
+    <fieldset className="ui-tabs" disabled={disabled}>
+      <legend className="sr-only">{label}</legend>
       {items.map(({ id, label, icon: Icon, count }) => (
         <button
           key={id}

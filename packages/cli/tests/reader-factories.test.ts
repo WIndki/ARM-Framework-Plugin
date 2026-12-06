@@ -1,129 +1,125 @@
-import { writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { createClaudeTrajectoryReader } from "@windki/arm-claude";
-import { createCodexTrajectoryReader } from "@windki/arm-codex";
-import { ArmDaemon, ArmDaemonClient } from "@windki/arm-core";
+import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
+import { ArmDaemonClient } from "@windki/arm-core";
 import { createTempWorkspace } from "@windki/arm-core/testing";
-import { createHermesTrajectoryReader } from "@windki/arm-hermes";
 import { expect, it } from "vitest";
-import { runCli } from "@/index";
 
-it("registers Claude, Codex and Hermes readers and accepts Codex notify argv JSON", async () => {
+const bin = path.resolve(import.meta.dirname, "../dist/bin.js");
+const exec = promisify(execFile);
+
+it("registers all daemon readers through the built CLI and launches it from PATH", async () => {
   const workspace = await createTempWorkspace();
-  const stateRoot = path.join(workspace.workspaceRoot, "daemon-state");
-  const claudeFile = path.join(workspace.workspaceRoot, "claude.jsonl");
-  const codexFile = path.join(workspace.workspaceRoot, "codex.jsonl");
-  const dbPath = path.join(workspace.workspaceRoot, "state.db");
-  await writeFile(
-    claudeFile,
-    `${JSON.stringify({ type: "file-history-snapshot" })}\n`,
-  );
-  await writeFile(codexFile, `${JSON.stringify({ type: "session_meta" })}\n`);
-  const database = new DatabaseSync(dbPath);
-  database.exec(
-    "CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL)",
-  );
-  database
-    .prepare("INSERT INTO messages VALUES (?, ?, ?, ?)")
-    .run(1, "hermes-s1", "developer", "metadata");
-  const calls: string[] = [];
-  const hermesReaders: Array<{ close(): void }> = [];
-  const daemon = new ArmDaemon(stateRoot, 60_000);
-  daemon.registerReaderFactory("claude", (input) => {
-    calls.push("claude");
-    return createClaudeTrajectoryReader({
-      sourceId: input.sourceId,
-      transcriptPath: input.filename,
-    });
-  });
-  daemon.registerReaderFactory("codex", (input) => {
-    calls.push("codex");
-    return createCodexTrajectoryReader({
-      sourceId: input.sourceId,
-      filename: input.filename,
-    });
-  });
-  daemon.registerReaderFactory("hermes", (input) => {
-    calls.push("hermes");
-    const pending = createHermesTrajectoryReader({
-      sourceId: input.sourceId,
-      sessionId: input.readerOptions?.sessionId ?? input.sourceId,
-      ...(input.readerOptions?.dbPath
-        ? { dbPath: input.readerOptions.dbPath }
-        : {}),
-    });
-    return pending.then((reader) => {
-      hermesReaders.push(reader as unknown as { close(): void });
-      return reader;
-    });
-  });
-  const client = new ArmDaemonClient({ stateRoot });
+  const root = workspace.workspaceRoot;
+  const stateRoot = path.join(root, "daemon-state");
+  const binDirectory = path.join(root, "bin with spaces");
+  const dbPath = path.join(root, "state.db");
+  const windows = process.platform === "win32";
+  const launcher = path.join(binDirectory, windows ? "arm.cmd" : "arm");
+  const originalPath = process.env.PATH;
+  const originalEntrypoint = process.env.ARM_CLI_ENTRYPOINT;
+  const client = new ArmDaemonClient({ stateRoot, idleShutdownMs: 1000 });
   try {
-    await daemon.start();
-    await Promise.all([
-      client.notifyTrajectory({
-        workspaceRoot: workspace.workspaceRoot,
-        sourceId: "claude-s1",
-        filename: claudeFile,
+    await mkdir(binDirectory);
+    await writeFile(
+      launcher,
+      windows
+        ? `@"${process.execPath}" "${bin}" %*\r\n`
+        : `#!/bin/sh\nexec "${process.execPath}" "${bin}" "$@"\n`,
+    );
+    if (!windows) await chmod(launcher, 0o755);
+    const files = [
+      {
         host: "claude",
-      }),
-      client.notifyTrajectory({
-        workspaceRoot: workspace.workspaceRoot,
-        sourceId: "codex-s1",
-        filename: codexFile,
+        filename: "claude.jsonl",
+        record: { type: "file-history-snapshot" },
+      },
+      {
         host: "codex",
-      }),
-      client.notifyTrajectory({
-        workspaceRoot: workspace.workspaceRoot,
-        sourceId: "state.db#session:hermes-s1",
-        filename: "state.db",
-        host: "hermes",
-        readerOptions: { sessionId: "hermes-s1", dbPath },
-      }),
-    ]);
-    const output: string[] = [];
-    await runCli(
+        filename: "codex.jsonl",
+        record: { type: "session_meta" },
+      },
+      {
+        host: "dsh",
+        filename: "dsh.jsonl",
+        record: { type: "session", version: 4 },
+      },
+      {
+        host: "openclaw",
+        filename: "openclaw.jsonl",
+        record: { type: "session" },
+      },
+    ];
+    for (const { filename, record } of files)
+      await writeFile(path.join(root, filename), `${JSON.stringify(record)}\n`);
+    const database = new DatabaseSync(dbPath);
+    try {
+      database.exec(
+        "CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL)",
+      );
+      database
+        .prepare("INSERT INTO messages VALUES (?, ?, ?, ?)")
+        .run(1, "hermes-s1", "developer", "metadata");
+    } finally {
+      database.close();
+    }
+    process.env.PATH = [binDirectory, originalPath].join(path.delimiter);
+    delete process.env.ARM_CLI_ENTRYPOINT;
+    expect(await client.start()).toMatchObject({ pid: expect.any(Number) });
+    for (const { host, filename } of files)
+      await client.notifyTrajectory({
+        workspaceRoot: root,
+        filename,
+        sourceId: host,
+        host,
+      });
+    await client.notifyTrajectory({
+      workspaceRoot: root,
+      sourceId: "state.db#session:hermes-s1",
+      filename: "state.db",
+      host: "hermes",
+      readerOptions: { dbPath: "state.db" },
+    });
+    const { stdout } = await exec(
+      process.execPath,
       [
+        bin,
         "hook",
         "codex",
         "notify",
         JSON.stringify({
-          workspaceRoot: workspace.workspaceRoot,
-          filename: codexFile,
-          "thread-id": "codex-argv",
+          workspaceRoot: root,
+          filename: "codex.jsonl",
+          sessionId: "codex-argv",
+          sourceId: "codex-argv",
         }),
       ],
-      {
-        stateRoot,
-        cwd: workspace.workspaceRoot,
-        stdout: (value) => output.push(value),
-      },
+      { env: { ...process.env, ARM_STATE_DIR: stateRoot } },
     );
-    await client.drain({
-      workspaceRoot: workspace.workspaceRoot,
-      timeoutMs: 5000,
-    });
-    expect(JSON.parse(output.join("")).ok).toBe(true);
-    expect(calls).toEqual(
-      expect.arrayContaining(["claude", "codex", "hermes"]),
-    );
-    expect(
-      await client.runtimeStatus({ workspaceRoot: workspace.workspaceRoot }),
-    ).toMatchObject({
+    await client.drain({ workspaceRoot: root, timeoutMs: 15_000 });
+    expect(JSON.parse(stdout)).toEqual({ ok: true });
+    expect(await client.runtimeStatus({ workspaceRoot: root })).toMatchObject({
       cursors: {
-        "claude-s1": { completedUnit: 1 },
-        "codex-s1": { completedUnit: 1 },
+        claude: { completedUnit: 1 },
+        codex: { completedUnit: 1 },
+        dsh: { completedUnit: 1 },
+        openclaw: { completedUnit: 1 },
         "state.db#session:hermes-s1": { completedUnit: 1 },
         "codex-argv": { completedUnit: 1 },
       },
     });
   } finally {
-    for (const reader of hermesReaders) reader.close();
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    database.close();
-    await daemon.stop();
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (originalPath === undefined) delete process.env.PATH;
+    else process.env.PATH = originalPath;
+    if (originalEntrypoint === undefined) delete process.env.ARM_CLI_ENTRYPOINT;
+    else process.env.ARM_CLI_ENTRYPOINT = originalEntrypoint;
+    for (let attempt = 0; attempt < 40 && (await client.status()); attempt++) {
+      await client.stop();
+      await delay(50);
+    }
     await workspace.cleanup();
   }
-}, 30_000);
+}, 60_000);

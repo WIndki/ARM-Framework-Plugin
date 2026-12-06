@@ -1,7 +1,12 @@
 import { defineConfig } from "tsdown";
 
 export default defineConfig({
-  entry: ["./src/index.ts", "./src/testing.ts"],
+  entry: [
+    "./src/index.ts",
+    "./src/testing.ts",
+    "./src/daemon-client.ts",
+    "./src/contracts.ts",
+  ],
   format: ["esm"],
   target: "node22",
   clean: true,

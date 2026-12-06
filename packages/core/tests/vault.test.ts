@@ -1,8 +1,10 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parseFrontmatter, stringifyFrontmatter } from "@/fs/yaml-utils";
 import type { TempWorkspace } from "@/testing";
 import { createTempWorkspace } from "@/testing";
+import { normalizeSemanticText } from "@/vault/memory-document";
 import { ProvenanceVerifier } from "@/verifier/provenance-verifier";
 
 const workspaces: TempWorkspace[] = [];
@@ -17,7 +19,127 @@ afterEach(async () => {
   await Promise.all(workspaces.splice(0).map((current) => current.cleanup()));
 });
 
+it.each([
+  "[stale: needs review]",
+  "[downgraded: needs review]",
+  "-> see [[memories_001.md#^s2]]",
+  "→ 见 [[#^s2]]",
+  "[contradicted: [[memories_001.md#^s2]]]",
+])("normalizes the status annotation %s", (annotation) => {
+  expect(
+    normalizeSemanticText(
+      ["Fact", annotation, "[[memories_001.md#^e1]] ^s1"].join(" "),
+    ),
+  ).toBe("Fact [[#^e1]]");
+});
+
+it("round-trips YAML frontmatter and rejects executable and non-YAML engines", () => {
+  const data = { version: 1, trajectory: ["session.jsonl"] };
+  const body = "## Episodic\n\n## Semantic\n";
+  expect(parseFrontmatter(stringifyFrontmatter(body, data))).toMatchObject({
+    data,
+    content: body,
+  });
+  for (const engine of ["js", "JavaScript", "coffee", "coffeescript", "cson"]) {
+    expect(() => parseFrontmatter(`---${engine}\n{}\n---\n`)).toThrow(
+      "Executable frontmatter is forbidden",
+    );
+  }
+  expect(() => parseFrontmatter("---json\n{}\n---\n")).toThrow(
+    "Expected YAML frontmatter",
+  );
+});
+
 describe("ObsidianVault", () => {
+  it("protects cached documents and their nested references from mutation", async () => {
+    const { vault } = await workspace();
+    await vault.initialize();
+    const content = [
+      "---",
+      "version: 0",
+      "status: active",
+      "trajectory: [transcript.jsonl]",
+      "---",
+      "",
+      "## Episodic",
+      "",
+      "Observed (transcript.jsonl:L1) ^e1",
+      "",
+      "## Semantic",
+      "",
+      "Missing source [[#^e99]] ^s1",
+      "",
+    ].join("\n");
+    await writeFile(vault.activeFilename, content);
+    const filename = "memories_001.md";
+    const archive = content.replace("status: active", "status: archived");
+    await writeFile(path.join(vault.memoryDirectory, filename), archive);
+    const archivedContent = await vault.readArchiveContent(filename);
+    for (const document of [
+      vault.parse(content),
+      vault.parse(archivedContent, filename),
+    ]) {
+      const block = document.semantics[0];
+      const link = block?.wikilinks[0];
+      const ref = document.episodics[0]?.trajectoryRefs[0];
+      if (!block || !link || !ref) throw new Error("Missing memory references");
+      const replace = (target: object, key: string, value: unknown) =>
+        Object.assign(target, { [key]: value });
+      expect(() => replace(document, "markdown", "")).toThrow(TypeError);
+      expect(() => replace(document.headings, "0", "Other")).toThrow(TypeError);
+      expect(() =>
+        replace(document.frontmatter.trajectory as object, "0", "other.jsonl"),
+      ).toThrow(TypeError);
+      expect(() => replace(block, "id", "s2")).toThrow(TypeError);
+      expect(() => replace(link, "target", "#^e1")).toThrow(TypeError);
+      expect(() => replace(ref, "startUnit", 2)).toThrow(TypeError);
+    }
+    expect(vault.parse(content).semantics[0]?.wikilinks[0]?.target).toBe(
+      "#^e99",
+    );
+    await unlink(path.join(vault.memoryDirectory, filename));
+    const snapshot = await vault.readSnapshot();
+    await expect(
+      new ProvenanceVerifier(vault).verify(snapshot, snapshot, [], {
+        mode: "snapshot",
+      }),
+    ).resolves.toMatchObject({
+      valid: false,
+      errors: expect.arrayContaining([
+        expect.objectContaining({ code: "BROKEN_ANCHOR_REF", blockId: "s1" }),
+      ]),
+    });
+  });
+
+  it("detects an archive change after reading a committed snapshot", async () => {
+    const current = await workspace();
+    await current.vault.initialize();
+    const filename = "memories_001.md";
+    const archive = path.join(current.vault.memoryDirectory, filename);
+    const content = (await current.vault.readActiveContent()).replace(
+      "status: active",
+      "status: archived",
+    );
+    await writeFile(archive, content);
+    const snapshot = await current.vault.readSnapshot();
+    const parsed = current.vault.parse(content, filename);
+    const next = await current.vault.readSnapshot();
+    expect(next).toEqual(snapshot);
+    expect(current.vault.parse(content, filename)).toBe(parsed);
+    const updated = content.replace("version: 0", "version: 1");
+    await writeFile(archive, updated);
+    expect((await current.vault.readSnapshot()).archives[filename]).toBe(
+      updated,
+    );
+    await unlink(archive);
+    expect((await current.vault.readSnapshot()).archives).toEqual({});
+    await writeFile(archive, content);
+    expect((await current.vault.readSnapshot()).archives[filename]).toBe(
+      content,
+    );
+    expect(current.vault.parse(content, filename)).not.toBe(parsed);
+  });
+
   it("initializes with empty trajectory list by default and accepts it in verifier", async () => {
     const current = await workspace();
     const filename = await current.vault.initialize();
@@ -141,6 +263,11 @@ describe("ObsidianVault", () => {
       await current.vault.resolveAsset("assets/crop.png|crop#^image"),
     ).toBe(image);
     expect(await current.vault.resolveAsset("crop.png")).toBe(image);
+    const archive = path.join(current.vault.memoryDirectory, "memories_001.md");
+    await writeFile(archive, "archive");
+    expect(await current.vault.resolveAsset(".arm/memories_001.md")).toBe(
+      archive,
+    );
     await expect(
       current.vault.resolveAsset("missing.png"),
     ).rejects.toMatchObject({ code: "MISSING_ASSET_FILE" });
@@ -154,9 +281,13 @@ describe("ObsidianVault", () => {
       await mkdir(path.dirname(candidate), { recursive: true });
       await writeFile(candidate, directory);
     }
-    await expect(current.vault.resolveAsset("duplicate.png")).rejects.toThrow(
-      "Ambiguous asset file",
-    );
+    await expect(
+      current.vault.resolveAsset("duplicate.png"),
+    ).rejects.toMatchObject({
+      code: "AMBIGUOUS_ASSET_FILE",
+      statusCode: 409,
+      message: expect.stringContaining("Ambiguous asset file"),
+    });
     const ambiguity = await current.vault
       .resolveAsset("duplicate.png")
       .catch(String);

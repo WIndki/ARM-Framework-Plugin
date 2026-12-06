@@ -1,42 +1,48 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Readable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { createClaudeTrajectoryReader } from "@windki/arm-claude";
-import { createCodexTrajectoryReader } from "@windki/arm-codex";
 import {
   ArmConfigOverridesSchema,
   ArmDaemon,
   ArmDaemonClient,
-  ArmRuntime,
+  drainWorkspace,
+  HostIdSchema,
+  hasErrorCode,
   loadArmConfig,
   loadArmConfigOverrides,
+  readWorkspaceStatus,
   resolveStateRoot,
+  SessionIdSchema,
   saveArmConfig,
+  TimeoutMsSchema,
+  verifyWorkspaceReadonly,
 } from "@windki/arm-core";
-import { createDshTrajectoryReader } from "@windki/arm-dsh";
-import { createHermesTrajectoryReader } from "@windki/arm-hermes";
-import { ArmWebUiServer } from "@windki/arm-webui";
 import { z } from "zod";
 import { openBrowser } from "./browser";
 import {
-  createDefaultHookRegistry,
-  type HookRegistry,
-  readHookStdin,
-} from "./hooks";
+  formatConfigEntry,
+  formatConfigUpdate,
+  formatDaemon,
+  formatDaemonStop,
+  formatInstallProgress,
+  formatInstallSummary,
+  formatStatus,
+  formatVerification,
+  formatWebUi,
+} from "./format";
+import type { HookRegistry } from "./hooks";
 import {
   type InstallEnvironment,
   InstallScopeSchema,
   InstallTargetSchema,
   runInstallCommand,
-} from "./install";
+} from "./install/index";
 
 export { openBrowser } from "./browser";
-export {
-  createDefaultHookRegistry,
-  HookRegistry,
-  readHookStdin,
-} from "./hooks";
+export { formatCliError } from "./format";
+export { createDefaultHookRegistry, HookRegistry } from "./hooks";
 export {
   type CommandExecution,
   type InstallCommandOptions,
@@ -51,7 +57,7 @@ export {
   InstallTargetSchema,
   resolvePackageDir,
   runInstallCommand,
-} from "./install";
+} from "./install/index";
 
 const help = [
   "Usage: arm <command>",
@@ -63,24 +69,40 @@ const help = [
   "  status [--workspace <dir>] [--session <id>]",
   "  drain [--workspace <dir>] [--session <id>] [--timeout <ms>]",
   "  verify [--workspace <dir>] [--session <id>]",
-  "  config [show|get <key>|set <key> <value>] [--workspace <dir>]",
+  "  config [show|get <key>|set <key> <value>|unset <key>] [--workspace <dir>]",
   "  ui [--port <n>] [--workspace <dir>] [--open]",
+  "  --json    Use machine-readable output in a terminal.",
   "  --help | --version",
 ].join("\n");
 const nonEmptyInt = z.string().regex(/^\d+$/u).transform(Number);
-const timeoutSchema = nonEmptyInt.pipe(
-  z.number().int().positive().max(2_147_483_647),
-);
-const portSchema = nonEmptyInt.pipe(z.number().int().min(0).max(65535));
-const sessionSchema = z.string().regex(/^[A-Za-z0-9_-]+$/u);
+const timeoutSchema = nonEmptyInt.pipe(TimeoutMsSchema);
+const portSchema = nonEmptyInt.pipe(z.int().min(0).max(65535));
 const packageConfig = z.object({ version: z.string() });
+const configOperationSchema = z.enum(["show", "get", "set", "unset"]);
+const configKeyArgs = z.tuple([ArmConfigOverridesSchema.keyof()]);
+const configSetArgs = z.tuple([ArmConfigOverridesSchema.keyof(), z.string()]);
+const configShowArgs = z.tuple([]);
+const hookUsage = "Usage: arm hook <host> <pull|notify|drain>";
+
+function parseCliInput<T>(
+  schema: z.ZodType<T>,
+  input: unknown,
+  message: string,
+): T {
+  const result = schema.safeParse(input);
+  if (!result.success) throw new Error(message);
+  return result.data;
+}
 
 export interface CliOptions {
   readonly entrypoint?: string;
   readonly stateRoot?: string;
   readonly cwd?: string;
   readonly stdin?: Readable;
+  readonly write?: (value: string) => void;
   readonly stdout?: (value: string) => void;
+  readonly stderr?: (value: string) => void;
+  readonly interactive?: boolean;
   readonly hooks?: HookRegistry;
   readonly installEnv?: InstallEnvironment;
   readonly openUrl?: (url: string) => Promise<void>;
@@ -91,22 +113,31 @@ async function serveWebUi(
     workspaceRoot: string;
     stateRoot: string;
     port?: number;
+    retryDefaultPort?: boolean;
     open: boolean;
     openUrl?: (url: string) => Promise<void>;
   },
   write: (value: string) => void,
 ): Promise<void> {
-  const webUi = new ArmWebUiServer({
-    workspaceRoot: options.workspaceRoot,
-    stateRoot: options.stateRoot,
-    ...(options.port !== undefined ? { port: options.port } : {}),
+  const { ArmWebUiServer } = await import("@windki/arm-webui");
+  const createWebUi = (port: number | undefined) =>
+    new ArmWebUiServer({
+      workspaceRoot: options.workspaceRoot,
+      stateRoot: options.stateRoot,
+      ...(port !== undefined && { port }),
+    });
+  let webUi = createWebUi(options.port);
+  const url = await webUi.start().catch((cause: unknown) => {
+    if (
+      !options.retryDefaultPort ||
+      options.port !== undefined ||
+      !hasErrorCode(cause, "EADDRINUSE")
+    )
+      throw cause;
+    webUi = createWebUi(0);
+    return webUi.start();
   });
-  const url = await webUi.start();
-  write(url);
-  if (options.open) {
-    await (options.openUrl ?? openBrowser)(url).catch(() => undefined);
-  }
-  await new Promise<void>((resolve, reject) => {
+  const stopped = new Promise<void>((resolve, reject) => {
     const close = () => {
       process.removeListener("SIGINT", close);
       process.removeListener("SIGTERM", close);
@@ -115,14 +146,21 @@ async function serveWebUi(
     process.once("SIGINT", close);
     process.once("SIGTERM", close);
   });
+  write(url);
+  if (options.open) {
+    await (options.openUrl ?? openBrowser)(url).catch(() => undefined);
+  }
+  await stopped;
 }
 
 export async function runCli(
   args: readonly string[],
   options: CliOptions = {},
 ): Promise<number> {
-  const write =
-    options.stdout ?? ((value) => process.stdout.write(`${value}\n`));
+  const output = options.write ?? options.stdout;
+  const write = output ?? ((value) => process.stdout.write(`${value}\n`));
+  const stderr =
+    options.stderr ?? ((value) => process.stderr.write(`${value}\n`));
   const print = (value: unknown) => write(JSON.stringify(value, null, 2));
   const parsed = parseArgs({
     args: [...args],
@@ -139,9 +177,22 @@ export async function runCli(
       "dry-run": { type: "boolean" },
       "no-ui": { type: "boolean" },
       open: { type: "boolean" },
+      json: { type: "boolean" },
     },
   });
   const [command, action, ...rest] = parsed.positionals;
+  const human =
+    (options.interactive ??
+      (output === undefined && Boolean(process.stdout.isTTY))) &&
+    !parsed.values.json;
+  const writeResult = <T>(value: T, format: (value: T) => string) => {
+    if (human) write(format(value));
+    else print(value);
+  };
+  const writeUiUrl = (url: string) => {
+    if (parsed.values.json) write(JSON.stringify({ url }));
+    else write(human ? formatWebUi(url) : url);
+  };
   if (parsed.values.help || (!command && !parsed.values.version)) {
     write(help);
     return 0;
@@ -155,18 +206,33 @@ export async function runCli(
     write(metadata.version);
     return 0;
   }
-  const stateRoot = options.stateRoot ?? resolveStateRoot();
+  const stateRoot =
+    options.stateRoot ??
+    options.installEnv?.stateRoot ??
+    resolveStateRoot(options.installEnv?.env);
   const workspaceRoot = path.resolve(
     options.cwd ?? process.cwd(),
     parsed.values.workspace ?? ".",
   );
-  const sessionId = sessionSchema.optional().parse(parsed.values.session);
+  const sessionId = parseCliInput(
+    SessionIdSchema.optional(),
+    parsed.values.session,
+    "--session must contain only letters (A-Z, a-z), digits, underscores, or hyphens.",
+  );
   const scope = {
     workspaceRoot,
     ...(sessionId !== undefined && { sessionId }),
   };
-  const timeout = timeoutSchema.optional().parse(parsed.values.timeout);
-  const port = portSchema.optional().parse(parsed.values.port);
+  const timeout = parseCliInput(
+    timeoutSchema.optional(),
+    parsed.values.timeout,
+    "--timeout must be a positive whole number of milliseconds within the supported range.",
+  );
+  const port = parseCliInput(
+    portSchema.optional(),
+    parsed.values.port,
+    "--port must be a whole number from 0 to 65535.",
+  );
   const client = new ArmDaemonClient({
     stateRoot,
     ...(options.entrypoint !== undefined && { entrypoint: options.entrypoint }),
@@ -175,9 +241,15 @@ export async function runCli(
     case "install":
     case "uninstall": {
       if (rest.length) throw new Error(`Unexpected ${command} arguments`);
-      const target = InstallTargetSchema.parse(action ?? "all");
-      const installScope = InstallScopeSchema.parse(
+      const target = parseCliInput(
+        InstallTargetSchema,
+        action ?? "all",
+        `Usage: arm ${command} <${InstallTargetSchema.options.join("|")}>`,
+      );
+      const installScope = parseCliInput(
+        InstallScopeSchema,
         parsed.values.scope ?? "user",
+        `--scope must be one of ${InstallScopeSchema.options.join(", ")}.`,
       );
       const dryRun = parsed.values["dry-run"] ?? false;
       const noUi = parsed.values["no-ui"] ?? false;
@@ -190,24 +262,38 @@ export async function runCli(
           profile: parsed.values.profile,
         }),
         dryRun,
-        env: { stateRoot, ...options.installEnv },
+        env: { ...options.installEnv, stateRoot },
+        ...(human && {
+          onProgress: (step) => stderr(formatInstallProgress(step)),
+        }),
       });
-      print(summary);
-      if (command === "install" && !dryRun && !noUi && summary.needsConfig) {
+      const failed = summary.results.some(({ status }) => status === "failed");
+      const openUi =
+        command === "install" &&
+        !dryRun &&
+        !noUi &&
+        !failed &&
+        summary.needsConfig &&
+        ((human && process.stdout.isTTY) ||
+          port !== undefined ||
+          options.openUrl !== undefined);
+      writeResult(summary, (result) => formatInstallSummary(result, openUi));
+      if (openUi) {
         await serveWebUi(
           {
             workspaceRoot,
             stateRoot,
             ...(port !== undefined && { port }),
+            retryDefaultPort: true,
             open: true,
             ...(options.openUrl !== undefined && {
               openUrl: options.openUrl,
             }),
           },
-          write,
+          (url) => stderr(human ? formatWebUi(url) : url),
         );
       }
-      return 0;
+      return failed ? 1 : 0;
     }
     case "ui": {
       if (action !== undefined || rest.length)
@@ -222,16 +308,31 @@ export async function runCli(
             openUrl: options.openUrl,
           }),
         },
-        write,
+        writeUiUrl,
       );
       return 0;
     }
     case "daemon": {
       if (rest.length) throw new Error("Unexpected daemon arguments");
-      const operation = z
-        .enum(["start", "serve", "stop", "status"])
-        .parse(action ?? "status");
+      const operation = parseCliInput(
+        z.enum(["start", "serve", "stop", "status"]),
+        action ?? "status",
+        "Usage: arm daemon [start|serve|stop|status]",
+      );
       if (operation === "serve") {
+        const [
+          { createClaudeTrajectoryReader },
+          { createCodexTrajectoryReader },
+          { createDshTrajectoryReader },
+          { createHermesTrajectoryReader },
+          { createOpenClawTrajectoryReader },
+        ] = await Promise.all([
+          import("@windki/arm-claude"),
+          import("@windki/arm-codex"),
+          import("@windki/arm-dsh"),
+          import("@windki/arm-hermes"),
+          import("@windki/arm-openclaw"),
+        ]);
         const idle = timeoutSchema
           .optional()
           .parse(process.env.ARM_DAEMON_IDLE_MS);
@@ -239,66 +340,112 @@ export async function runCli(
         daemon.registerReaderFactory("dsh", async (input) =>
           createDshTrajectoryReader({
             sourceId: input.sourceId,
-            filename: input.filename,
+            filename: path.resolve(input.workspaceRoot, input.filename),
           }),
         );
         daemon.registerReaderFactory("claude", async (input) =>
           createClaudeTrajectoryReader({
             sourceId: input.sourceId,
-            transcriptPath: input.filename,
+            transcriptPath: path.resolve(input.workspaceRoot, input.filename),
           }),
         );
         daemon.registerReaderFactory("codex", async (input) =>
           createCodexTrajectoryReader({
             sourceId: input.sourceId,
-            filename: input.filename,
+            filename: path.resolve(input.workspaceRoot, input.filename),
           }),
         );
-        daemon.registerReaderFactory("hermes", async (input) =>
+        daemon.registerReaderFactory("openclaw", (input) =>
+          createOpenClawTrajectoryReader({
+            sourceId: input.sourceId,
+            sessionFile: path.resolve(input.workspaceRoot, input.filename),
+          }),
+        );
+        daemon.registerReaderFactory("hermes", (input) =>
           createHermesTrajectoryReader({
             sourceId: input.sourceId,
-            sessionId: input.readerOptions?.sessionId ?? input.sourceId,
+            sessionId:
+              input.readerOptions?.sessionId ??
+              input.sourceId.replace(/^state\.db#session:/u, ""),
             ...(input.readerOptions?.dbPath !== undefined
-              ? { dbPath: input.readerOptions.dbPath }
+              ? {
+                  dbPath: path.resolve(
+                    input.workspaceRoot,
+                    input.readerOptions.dbPath,
+                  ),
+                }
               : input.filename !== "state.db"
                 ? { dbPath: path.resolve(input.workspaceRoot, input.filename) }
                 : {}),
           }),
         );
         await daemon.start();
+        const shutdown = async (signal: AbortSignal) => {
+          try {
+            while (!signal.aborted) {
+              if (await daemon.stop(2000, signal)) return;
+              await delay(50, undefined, { signal });
+            }
+          } catch (cause) {
+            process.emitWarning(String(cause));
+          }
+          await daemon.stop(500, undefined, { force: true });
+        };
+        let stopping = false;
+        const onSignal = () => {
+          if (stopping) return;
+          stopping = true;
+          void shutdown(AbortSignal.timeout(10_000)).catch((cause: unknown) => {
+            stopping = false;
+            process.emitWarning(String(cause));
+            process.exitCode = 1;
+          });
+        };
+        process.on("SIGINT", onSignal);
+        process.on("SIGTERM", onSignal);
+        daemon.stoppedSignal.addEventListener(
+          "abort",
+          () => {
+            process.off("SIGINT", onSignal);
+            process.off("SIGTERM", onSignal);
+          },
+          { once: true },
+        );
       } else if (operation === "stop") {
-        print({ stopped: await client.stop() });
+        const stopped = await client.stop();
+        const running = human && !stopped && Boolean(await client.status());
+        writeResult({ stopped }, () => formatDaemonStop(stopped, running));
       } else {
         const info =
           operation === "start" ? await client.start() : await client.status();
-        print(
+        writeResult(
           info
             ? { running: true, pid: info.pid, port: info.port }
             : { running: false },
+          () => formatDaemon(info),
         );
       }
       return 0;
     }
     case "hook": {
-      const host = z
-        .string()
-        .min(1)
-        .regex(/^[^:]+$/u)
-        .parse(action);
       if (rest.length > 2) throw new Error("Unexpected hook arguments");
-      const event = z.string().min(1).parse(rest[0]);
-      const payload: unknown =
-        rest[1] !== undefined
-          ? JSON.parse(rest[1])
-          : await readHookStdin(options.stdin ?? process.stdin, timeout);
-      print(
-        await (options.hooks ?? createDefaultHookRegistry()).run(
-          host,
-          event,
-          payload,
-          client,
-        ),
+      const host = parseCliInput(
+        HostIdSchema,
+        action,
+        `${hookUsage} (hosts: ${HostIdSchema.options.join(", ")}).`,
       );
+      const event = parseCliInput(z.string().min(1), rest[0], hookUsage);
+      const { readHookJsonInput } = await import(
+        "@windki/arm-core/daemon-client"
+      );
+      const payload = await readHookJsonInput(
+        options.stdin ?? process.stdin,
+        rest[1],
+        timeout,
+      );
+      const hooks =
+        options.hooks ?? (await import("./hooks")).createDefaultHookRegistry();
+      print(await hooks.run(host, event, payload, client));
       return 0;
     }
     case "status":
@@ -307,69 +454,114 @@ export async function runCli(
       if (action !== undefined) throw new Error("Unexpected command arguments");
       if (command === "status") {
         const live = await client.runtimeStatus(scope);
-        if (live) {
-          print(live);
-          return 0;
-        }
-      }
-      if (command === "drain" && (await client.status())) {
-        await client.drain({
-          ...scope,
-          ...(timeout !== undefined && { timeoutMs: timeout }),
-        });
-        print({ ok: true });
+        const config = human
+          ? await loadArmConfig(workspaceRoot, stateRoot)
+          : undefined;
+        const status =
+          live ??
+          (await readWorkspaceStatus({
+            ...scope,
+            stateRoot,
+            daemonRunning: false,
+            ...(config && { config }),
+          }));
+        if (config)
+          write(
+            formatStatus(status, workspaceRoot, config.memoryScope, sessionId),
+          );
+        else print(status);
         return 0;
       }
-      const runtime = await ArmRuntime.create({ ...scope, stateRoot });
       if (command === "verify") {
-        const result = await runtime.verify();
-        print(result);
+        const result = await verifyWorkspaceReadonly({ ...scope, stateRoot });
+        writeResult(result, formatVerification);
         return result.valid ? 0 : 1;
       }
-      if (command === "status") {
-        const status = await runtime.status();
-        print({
-          ...status,
-          diagnostics: { ...status.diagnostics, daemonRunning: false },
-        });
-      } else {
-        await runtime.drain(timeout);
-        print({ ok: true });
-      }
+      if (human) stderr("Draining background memorizer...");
+      await drainWorkspace(
+        {
+          ...scope,
+          stateRoot,
+          ...(timeout !== undefined && { timeoutMs: timeout }),
+        },
+        client,
+      );
+      writeResult({ ok: true }, () => "✓ Background memorizer drained");
       return 0;
     }
     case "config": {
-      const operation = z.enum(["show", "get", "set"]).parse(action ?? "show");
+      const operation = parseCliInput(
+        configOperationSchema,
+        action ?? "show",
+        "Usage: arm config [show|get <key>|set <key> <value>|unset <key>]",
+      );
+      const target =
+        parsed.values.workspace === undefined
+          ? { stateRoot }
+          : { workspaceRoot };
       if (operation === "set") {
-        const [key, raw] = z
-          .tuple([ArmConfigOverridesSchema.keyof(), z.string()])
-          .parse(rest);
-        const target =
-          parsed.values.workspace === undefined
-            ? { stateRoot }
-            : { workspaceRoot };
+        const [key, raw] = parseCliInput(
+          configSetArgs,
+          rest,
+          "Usage: arm config set <key> <value> (use a supported configuration key).",
+        );
         const current = await loadArmConfigOverrides(target);
-        const direct = ArmConfigOverridesSchema.shape[key].safeParse(raw);
-        const value: unknown = direct.success ? direct.data : JSON.parse(raw);
+        let value: unknown = raw;
+        if (!ArmConfigOverridesSchema.shape[key].safeParse(raw).success) {
+          try {
+            value = JSON.parse(raw);
+          } catch (cause) {
+            if (!(cause instanceof SyntaxError)) throw cause;
+          }
+        }
         await saveArmConfig(
           target,
-          ArmConfigOverridesSchema.parse({ ...current, [key]: value }),
+          parseCliInput(
+            ArmConfigOverridesSchema,
+            { ...current, [key]: value },
+            key === "apiKeyEnv"
+              ? "Invalid apiKeyEnv: expected an environment variable name (letters, digits, and underscores, starting with a letter or underscore)."
+              : `Invalid value for configuration key ${key}.`,
+          ),
         );
+        writeResult({ key, value: key === "apiKey" ? "***" : value }, () =>
+          formatConfigUpdate(key),
+        );
+      } else if (operation === "unset") {
+        const [key] = parseCliInput(
+          configKeyArgs,
+          rest,
+          "Usage: arm config unset <key> (use a supported configuration key).",
+        );
+        const current = await loadArmConfigOverrides(target);
+        const removed = Object.hasOwn(current, key);
+        if (removed) {
+          delete current[key];
+          await saveArmConfig(target, current);
+        }
+        writeResult({ key, removed }, () => formatConfigUpdate(key, removed));
       } else {
+        const [key] =
+          operation === "get"
+            ? parseCliInput(
+                configKeyArgs,
+                rest,
+                "Usage: arm config get <key> (use a supported configuration key).",
+              )
+            : parseCliInput(configShowArgs, rest, "Usage: arm config show");
         const config = await loadArmConfig(workspaceRoot, stateRoot);
         const masked = {
           ...config,
           ...(config.apiKey !== undefined && { apiKey: "***" }),
         };
-        if (operation === "get")
-          print(
-            masked[
-              z.tuple([ArmConfigOverridesSchema.keyof()]).parse(rest)[0]
-            ] ?? null,
+        if (key !== undefined) {
+          writeResult(masked[key] ?? null, (value) =>
+            formatConfigEntry([key, value]),
           );
-        else {
-          z.tuple([]).parse(rest);
-          print(masked);
+        } else {
+          writeResult(masked, (config) =>
+            Object.entries(config).map(formatConfigEntry).join("\n"),
+          );
         }
       }
       return 0;

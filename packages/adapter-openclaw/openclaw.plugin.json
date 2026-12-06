@@ -2,26 +2,57 @@
   "id": "arm-memory",
   "name": "ARM Background Memory",
   "description": "Asynchronous ARM memory integration",
+  "activation": { "onCapabilities": ["hook"] },
+  "contracts": { "conversationAccess": ["read"] },
   "configSchema": {
     "type": "object",
     "properties": {
+      "enabled": { "type": "boolean" },
       "memorizerProvider": {
         "type": "string",
-        "enum": ["openai", "anthropic", "openai-compatible"],
-        "default": "openai"
+        "enum": ["openai", "anthropic", "openai-compatible"]
       },
-      "memorizerModel": { "type": "string" },
-      "baseUrl": { "type": "string" },
-      "apiKeyEnv": { "type": "string", "default": "OPENAI_API_KEY" },
+      "memorizerModel": { "type": "string", "pattern": "\\S" },
+      "reasoningEffort": {
+        "type": "string",
+        "enum": ["none", "minimal", "low", "medium", "high", "default"]
+      },
+      "baseUrl": {
+        "type": "string",
+        "format": "uri",
+        "pattern": "^https?://"
+      },
+      "apiKey": { "type": "string", "pattern": "\\S" },
+      "apiKeyEnv": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
       "memoryScope": {
         "type": "string",
-        "enum": ["workspace", "session"],
-        "default": "workspace"
+        "enum": ["workspace", "session"]
       },
-      "maxDeltaChars": { "type": "number", "default": 6000 },
-      "maxActiveLines": { "type": "number", "default": 300 },
-      "maxActiveBytes": { "type": "number", "default": 32768 },
-      "maxVerificationRetries": { "type": "number", "default": 3 }
+      "maxDeltaChars": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "maxActiveLines": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "maxActiveBytes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "maxVerificationRetries": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "maxImageBytes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      }
     },
     "additionalProperties": false
   }

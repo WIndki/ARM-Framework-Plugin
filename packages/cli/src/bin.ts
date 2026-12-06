@@ -1,14 +1,12 @@
 #!/usr/bin/env node
-import { fileURLToPath } from "node:url";
+import { formatCliError } from "./format";
 import { runCli } from "./index";
 
 try {
   process.exitCode = await runCli(process.argv.slice(2), {
-    entrypoint: fileURLToPath(import.meta.url),
+    entrypoint: import.meta.filename,
   });
 } catch (cause) {
-  process.stderr.write(
-    `${cause instanceof Error ? cause.message : String(cause)}\n`,
-  );
+  process.stderr.write(`Error: ${formatCliError(cause)}\n`);
   process.exitCode = 1;
 }

@@ -15,11 +15,7 @@ export class StateStore {
     this.filename = path.join(directory, "state.json");
   }
 
-  read(): Promise<WorkspaceSchedulerState> {
-    return this.transaction(async (state) => state);
-  }
-
-  async readReadonly(): Promise<WorkspaceSchedulerState> {
+  async read(): Promise<WorkspaceSchedulerState> {
     // 状态文件通过原子替换发布，读取无需创建锁目录。
     const content = await readOptionalText(this.filename);
     return WorkspaceSchedulerStateSchema.parse(
@@ -36,7 +32,7 @@ export class StateStore {
     ) => Promise<T>,
   ): Promise<T> {
     return this.lock.run(async () => {
-      const state = await this.readReadonly();
+      const state = await this.read();
       const before = JSON.stringify(state);
       const rollbacks: Array<() => Promise<void>> = [];
       try {

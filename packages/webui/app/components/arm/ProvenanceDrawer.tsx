@@ -1,96 +1,111 @@
-import { FileImage, FileText, GitFork, Hash } from "lucide-react";
-import { Drawer } from "@/app/components/ui/Drawer";
-import { assetUrl } from "@/app/lib/api";
-import { useI18n } from "@/app/lib/i18n";
-import type { MemoryBlock, WorkspaceScope } from "@/app/lib/types";
-import {
-  type AnchorHandler,
-  type AnchorTarget,
-  anchorTarget,
-} from "./MarkdownPreview";
+﻿import { FileImage, FileText, GitFork, Hash } from "lucide-react";
+import type {
+  LocatedBlock,
+  ProvenanceResponse,
+  WorkspaceScope,
+} from "@/contracts";
+import { anchorLabel, isImageAssetTarget } from "@/memory-links";
+import { assetUrl } from "../../lib/api";
+import { useI18n } from "../../lib/i18n";
+import type { AnchorHandler } from "../../lib/ui-types";
+import { Alert } from "../ui/Alert";
+import { Drawer } from "../ui/Drawer";
 
-export interface LocatedBlock {
-  file: string;
-  block: MemoryBlock;
-}
-
-function linksTo(from: LocatedBlock, to: AnchorTarget) {
-  return from.block.wikilinks.some(({ target }) => {
-    const anchor = anchorTarget(target);
-    return anchor?.id === to.id && (anchor.file ?? from.file) === to.file;
-  });
-}
-
-function anchorLabel({ file, id }: AnchorTarget) {
-  return file ? file + " #^" + id : "^" + id;
+function hasSources(block: LocatedBlock["block"]): boolean {
+  return (
+    block.trajectoryRefs.length > 0 ||
+    block.wikilinks.some(({ target }) => isImageAssetTarget(target))
+  );
 }
 
 export function ProvenanceDrawer({
   current,
-  blocks,
+  error,
+  loading,
+  provenance,
   scope,
   onAnchor,
   onClose,
   onAsset,
 }: {
   current: LocatedBlock | null;
-  blocks: readonly LocatedBlock[];
+  error?: string | undefined;
+  loading: boolean;
+  provenance?: ProvenanceResponse | undefined;
   scope?: WorkspaceScope;
   onAnchor: AnchorHandler;
   onClose: () => void;
   onAsset?: ((asset: string) => void) | undefined;
 }) {
   const { t } = useI18n();
-  const anchors =
-    current?.block.wikilinks.flatMap(({ target }) => {
-      const anchor = anchorTarget(target);
-      return anchor ? [{ ...anchor, file: anchor.file ?? current.file }] : [];
-    }) ?? [];
-  const incoming = current
-    ? blocks.filter((entry) =>
-        linksTo(entry, { file: current.file, id: current.block.id }),
-      )
-    : [];
+  const incoming = provenance?.incoming ?? [];
+  const outgoing = provenance?.outgoing ?? [];
   const evidence = current?.block.id.startsWith("e")
-    ? current
-    : blocks.find(
-        ({ block, file }) =>
-          block.id.startsWith("e") &&
-          anchors.some(
-            (anchor) => anchor.file === file && anchor.id === block.id,
-          ),
-      );
-  const semantic = current?.block.id.startsWith("s")
-    ? current
-    : incoming.find(({ block }) => block.id.startsWith("s"));
-  const sources = evidence?.block ?? current?.block;
-  const citations = sources?.trajectoryRefs ?? [];
+    ? [current]
+    : outgoing.filter(({ block }) => block.id.startsWith("e"));
+  const semantics = current?.block.id.startsWith("s")
+    ? [current]
+    : incoming.filter(({ block }) => block.id.startsWith("s"));
+  const sources =
+    current && !evidence.includes(current) ? [...evidence, current] : evidence;
+  const citations = [
+    ...new Map(
+      sources
+        .flatMap(({ block }) => block.trajectoryRefs)
+        .map((citation) => [
+          JSON.stringify([
+            citation.source,
+            citation.startUnit,
+            citation.endUnit,
+          ]),
+          citation,
+        ]),
+    ).values(),
+  ];
   const assets = [
     ...new Set(
-      sources?.wikilinks
-        .filter(({ target }) =>
-          /\.(?:png|jpe?g|gif|webp)(?:[#|]|$)/iu.test(target),
-        )
+      sources
+        .flatMap(({ block }) => block.wikilinks)
+        .filter(({ target }) => isImageAssetTarget(target))
         .map(({ target }) => target),
     ),
   ];
 
-  function graphNode(entry: LocatedBlock, x: number, label: string) {
+  const nodeHeight = 58;
+  const rowHeight = 76;
+  const graphHeight =
+    Math.max(semantics.length, evidence.length, 1) * rowHeight + 6;
+  const center = graphHeight / 2;
+  const nodeY = (index: number, count: number) =>
+    center + (index - (count - 1) / 2) * rowHeight;
+  const showSources = citations.length > 0 || assets.length > 0;
+  const semanticDirectSources = Boolean(
+    current?.block.id.startsWith("s") && hasSources(current.block),
+  );
+
+  function graphNode(entry: LocatedBlock, x: number, y: number, label: string) {
     const target = { file: entry.file, id: entry.block.id };
     return (
       <a
-        href={"#" + entry.block.id}
+        key={JSON.stringify([entry.file, entry.block.id])}
+        href={`#${entry.block.id}`}
         aria-label={anchorLabel(target)}
         onClick={(event) => {
           event.preventDefault();
           onAnchor(target);
         }}
       >
-        <rect x={x} y="12" width="118" height="58" rx="10" />
-        <text x={x + 59} y="36" textAnchor="middle">
+        <rect
+          x={x}
+          y={y - nodeHeight / 2}
+          width="118"
+          height={nodeHeight}
+          rx="10"
+        />
+        <text x={x + 59} y={y - 5} textAnchor="middle">
           {label}
         </text>
-        <text x={x + 59} y="55" textAnchor="middle">
+        <text x={x + 59} y={y + 14} textAnchor="middle">
           ^{entry.block.id}
         </text>
       </a>
@@ -104,29 +119,67 @@ export function ProvenanceDrawer({
       title={t("provenance")}
       icon={GitFork}
     >
-      {current && (
+      {error && <Alert>{error}</Alert>}
+      {loading && (
+        <p role="status" className="text-sm text-muted">
+          {t("loading")}
+        </p>
+      )}
+      {current && provenance && (
         <div className="grid gap-5">
           <svg
-            viewBox="0 0 430 82"
+            viewBox={`0 0 430 ${graphHeight}`}
             className="ui-graph"
             aria-label={t("provenance")}
           >
             <title>{t("provenance")}</title>
-            {semantic && evidence && (
-              <path d="M 123 41 H 155 M 130 36 L 123 41 L 130 46" />
+            {semantics.map((entry, index) =>
+              graphNode(
+                entry,
+                5,
+                nodeY(index, semantics.length),
+                t("semantic"),
+              ),
             )}
-            {evidence && (citations.length > 0 || assets.length > 0) && (
-              <path d="M 273 41 H 305 M 280 36 L 273 41 L 280 46" />
+            {evidence.map((entry, index) => {
+              const y = nodeY(index, evidence.length);
+              return (
+                <g key={JSON.stringify([entry.file, entry.block.id])}>
+                  {semantics.map((semantic, position) => (
+                    <path
+                      key={JSON.stringify([semantic.file, semantic.block.id])}
+                      d={`M 123 ${nodeY(position, semantics.length)} L 155 ${y}`}
+                    />
+                  ))}
+                  {hasSources(entry.block) && (
+                    <path d={`M 273 ${y} L 305 ${center}`} />
+                  )}
+                  {graphNode(entry, 155, y, t("episodic"))}
+                </g>
+              );
+            })}
+            {semanticDirectSources && (
+              <path
+                d={
+                  evidence.length === 0
+                    ? `M 123 ${center} L 305 ${center}`
+                    : `M 123 ${center} Q 214 ${graphHeight - 4} 305 ${center}`
+                }
+              />
             )}
-            {semantic && graphNode(semantic, 5, t("semantic"))}
-            {evidence && graphNode(evidence, 155, t("episodic"))}
-            {(citations.length > 0 || assets.length > 0) && (
+            {showSources && (
               <a href="#provenance-sources">
-                <rect x="305" y="12" width="118" height="58" rx="10" />
-                <text x="364" y="36" textAnchor="middle">
-                  {t("trajectory")}
+                <rect
+                  x="305"
+                  y={center - nodeHeight / 2}
+                  width="118"
+                  height={nodeHeight}
+                  rx="10"
+                />
+                <text x="364" y={center - 5} textAnchor="middle">
+                  {t("trajectory")} · {citations.length}
                 </text>
-                <text x="364" y="55" textAnchor="middle">
+                <text x="364" y={center + 14} textAnchor="middle">
                   {t("assets")} · {assets.length}
                 </text>
               </a>
@@ -134,27 +187,27 @@ export function ProvenanceDrawer({
           </svg>
           <section id="provenance-sources" className="grid gap-2">
             <h3 className="font-semibold">{t("outgoing")}</h3>
-            {anchors.length === 0 &&
+            {outgoing.length === 0 &&
               citations.length === 0 &&
               assets.length === 0 && (
                 <p className="text-sm text-muted">{t("noLinks")}</p>
               )}
-            {anchors.map((anchor, index) => (
+            {outgoing.map(({ file, block }) => (
               <button
-                key={anchorLabel(anchor) + index}
+                key={JSON.stringify([file, block.id])}
                 type="button"
                 className="ui-chip w-fit"
-                onClick={() => onAnchor(anchor)}
+                onClick={() => onAnchor({ file, id: block.id })}
               >
                 <Hash size={14} aria-hidden />
-                {anchorLabel(anchor)}
+                {anchorLabel({ file, id: block.id })}
               </button>
             ))}
             {citations.map(({ source, startUnit, endUnit }, index) => (
               <span key={source + index} className="ui-chip w-fit">
                 <FileText size={14} aria-hidden />
                 {source} · {startUnit}
-                {endUnit === undefined ? "" : "–" + endUnit}
+                {endUnit === undefined ? "" : `–${endUnit}`}
               </span>
             ))}
             {assets.map((target) =>
@@ -189,7 +242,7 @@ export function ProvenanceDrawer({
             )}
             {incoming.map(({ file, block }) => (
               <button
-                key={file + block.id}
+                key={JSON.stringify([file, block.id])}
                 type="button"
                 className="ui-chip w-fit"
                 onClick={() => onAnchor({ file, id: block.id })}

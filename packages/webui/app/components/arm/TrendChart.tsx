@@ -1,9 +1,10 @@
 import { Activity, ChartNoAxesColumnIncreasing } from "lucide-react";
 import { useId, useState } from "react";
-import { Card, CardBody, CardHeader } from "@/app/components/ui/Card";
-import { EmptyState } from "@/app/components/ui/EmptyState";
-import { useI18n } from "@/app/lib/i18n";
-import type { TelemetryRecord } from "@/app/lib/types";
+import type { TelemetryRecord } from "@/contracts";
+import { formatDate, formatNumber } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
+import { Card, CardBody, CardHeader } from "../ui/Card";
+import { EmptyState } from "../ui/EmptyState";
 
 const width = 480;
 const height = 136;
@@ -49,22 +50,26 @@ export function TrendChart({
   const first = points[0];
   const last = points.at(-1);
   const line = points.map((point) => point.join(",")).join(" ");
-  const formatter = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
-  const time = new Intl.DateTimeFormat(locale, {
-    dateStyle: "short",
-    timeStyle: "medium",
-  });
+  const formatter = (value: number) =>
+    formatNumber(value, locale, { maximumFractionDigits: 1 });
   const selected = focused === undefined ? undefined : batches[focused];
   function detail(record: TelemetryRecord) {
     const metrics = latency
-      ? formatter.format(record.backgroundBatchLatencyMs) + " ms"
+      ? `${formatter(record.backgroundBatchLatencyMs)} ${t("milliseconds")}`
       : tokenValues(record)
           .map((value, index) => {
             const key = series[index];
-            return key ? t(key) + " " + formatter.format(value) : "";
+            return key ? `${t(key)} ${formatter(value)}` : "";
           })
           .join(" · ");
-    return time.format(new Date(record.timestamp)) + " · " + metrics;
+    return (
+      formatDate(record.timestamp, locale, {
+        dateStyle: "short",
+        timeStyle: "medium",
+      }) +
+      " · " +
+      metrics
+    );
   }
 
   return (
@@ -79,7 +84,7 @@ export function TrendChart({
         ) : (
           <>
             <svg
-              viewBox={"0 0 " + width + " " + height}
+              viewBox={`0 0 ${width} ${height}`}
               className="ui-trend"
               aria-label={title}
             >
@@ -127,8 +132,8 @@ export function TrendChart({
                     offset += value;
                     return (
                       <rect
-                        key={index + ":" + part}
-                        className={"chart-" + series[part]}
+                        key={`${index}:${part}`}
+                        className={`chart-${series[part]}`}
                         x={step * (index + 0.16)}
                         y={y(offset)}
                         width={step * 0.68}
@@ -140,12 +145,13 @@ export function TrendChart({
               {batches.map((record, index) => (
                 <a
                   key={record.timestamp + index}
-                  href={"#" + detailId}
+                  href={`#${detailId}`}
                   aria-label={detail(record)}
                   onFocus={() => setFocused(index)}
                   onBlur={() => setFocused(undefined)}
                   onPointerEnter={() => setFocused(index)}
                   onPointerLeave={() => setFocused(undefined)}
+                  onClick={(event) => event.preventDefault()}
                 >
                   <rect
                     x={step * index}
@@ -167,7 +173,7 @@ export function TrendChart({
                         width="10"
                         height="10"
                         rx="2"
-                        className={"chart-" + key}
+                        className={`chart-${key}`}
                       />
                     </svg>
                     {t(key)}

@@ -1,331 +1,399 @@
 <div align="center">
 
-<img src="./assets/images/hero-banner.jpg" alt="ARM Memory Agent Plugin" width="880" />
+<img src="./assets/images/hero-banner.jpg" alt="ARM — Memory in the Background" width="880" />
 
-<h3>Reason in the Foreground. Remember in the Background.</h3>
+<h3>Memory in the Background: Asynchronous Reasoner–Memorizer Framework for Long-Horizon Agents</h3>
 
-[![npm @windki/arm-cli](https://img.shields.io/npm/v/@windki/arm-cli?label=%40windki%2Farm-cli&color=2563EB)](https://www.npmjs.com/package/@windki/arm-cli)
-[![npm @windki/arm-core](https://img.shields.io/npm/v/@windki/arm-core?label=%40windki%2Farm-core&color=059669)](https://www.npmjs.com/package/@windki/arm-core)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
-[![Node](https://img.shields.io/badge/Node-%3E%3D22.15.0-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
-
-[![DSH NEXT](https://img.shields.io/badge/Host-DSH%20NEXT-2563EB)](#hosts)
-[![Codex CLI](https://img.shields.io/badge/Host-Codex%20CLI-0F172A)](#hosts)
-[![Claude Code](https://img.shields.io/badge/Host-Claude%20Code-D97706)](#hosts)
-[![OpenClaw](https://img.shields.io/badge/Host-OpenClaw-059669)](#hosts)
-[![Hermes](https://img.shields.io/badge/Host-Hermes-6366F1)](#hosts)
-
-[Highlights](#highlights) · [Core Architecture](#architecture) · [White-Box Vault](#whitebox) · [Quick Start](#quickstart) · [Host Harnesses](#hosts) · [CLI & WebUI](#cli) · [npm Packages](#packages)
-
-<div align="center">
-
-[**English**](./README.md) · [简体中文](./README_CN.md)
-
-</div>
-
-</div>
-
----
-
-<a id="highlights"></a>
-
-## ✨ Highlights
-
-> **ARM (Asynchronous Reasoner–Memorizer) = Background Async Memory Consolidation + Deterministic Provenance Verification + Prefix-Cache-Safe Delta Sync**
->
-> The foreground agent focuses exclusively on reasoning and task execution with zero memory-tool clutter. In the background, `MemorizerAgent` incrementally reads host-native logs, maintains an Obsidian Markdown vault via localized diffs, verifies every citation chain deterministically, and pushes compact semantic deltas back without breaking prompt caching.
-
-| Architectural Principle | Traditional Pitfall | ARM Engineering Design | Honest Capability Boundaries |
-| --- | --- | --- | --- |
-| **1. Zero Foreground Tool Injection** | Injects `memory_save` / `memory_search` tools into the host system prompt, bloating definitions and distracting reasoning | Registers zero custom memory tools on any foreground Host Harness; delivers $\Delta_t$ through native host hooks while foreground agents inspect files/images with built-in tools | Non-invasive across all supported harnesses; preserves native toolsets |
-| **2. Zero Trajectory Duplication** | Copies entire conversation histories into a separate plugin database, wasting storage and causing state drift | `NativeTrajectoryReader` reads host native storage read-only by byte/primary-key cursor (`.jsonl`, `.v4.jsonl.zstd`, SQLite `state.db`) | `.arm/` only stores extracted `memories.md`, rollovers, and minimal runtime state/telemetry—never raw transcripts |
-| **3. Diff-Only Background Edits & Verification** | Full-file rewrites erase historical anchors or introduce ungrounded hallucinations | `MemorizerAgent` stages localized `apply_patch` diffs inside `StagedMemoryTransaction`; `ProvenanceVerifier` validates YAML/Markdown structure and citation chains before commit, feeding structured errors back for self-repair | `ProvenanceVerifier` guarantees **structural integrity, diff rules, and provenance link validity**; semantic factual accuracy remains model-dependent |
-| **4. Prefix-Cache Protection & Non-Blocking Sync** | Rewrites early system prompts every turn, busting KV prompt caches and adding latency | Static host system prompts remain untouched; only compact incremental semantic changes $\Delta_t$ enter working context | `AsyncScheduler` coalesces batches with zero blocking; `DeltaSynchronizer` provides best-effort online freshness |
-
----
-
-## 📖 Why ARM?
-
-Long-horizon coding and research agents consistently run into two structural bottlenecks:
-
-1. **Long-Context Degradation**: As raw tool outputs, file reads, and multi-turn transcripts accumulate into hundreds of thousands of tokens, the model's reliability at recalling early constraints or pinpointing decisive details drops sharply.
-2. **Reasoning–Memory Context Competition**: Traditional in-context memory loops force a single foreground `Reasoner` to solve user tasks and curate its own notes within the same context window and attention budget.
-
-**ARM decouples foreground reasoning from background memory consolidation**: the host harness keeps running cleanly in the foreground, while an asynchronous `MemorizerAgent` (hosted by a lightweight local `ArmDaemon`) processes new host trajectory slices in the background, evolves a white-box Obsidian Markdown vault, and feeds compact semantic increments $\Delta_t$ back before the next turn.
-
----
-
-## 🧠 Core Architecture
-
-<p align="center">
-  <img src="./assets/images/arm-architecture.jpg" alt="ARM 4-Layer Asynchronous Memory Architecture" width="860" />
+<p>
+  <a href="https://github.com/WIndki/arm-project-website"><img src="https://img.shields.io/badge/KDD%202027-Project%20Page-2563EB" alt="KDD 2027 Project Page" /></a>
+  <a href="https://github.com/WIndki/ARM-Framework"><img src="https://img.shields.io/badge/Paper%20Code-ARM--Framework-0F172A" alt="Paper Benchmark Code" /></a>
+  <a href="https://www.npmjs.com/package/@windki/arm-cli"><img src="https://img.shields.io/npm/v/@windki/arm-cli?label=%40windki%2Farm-cli&color=059669" alt="npm @windki/arm-cli" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669.svg" alt="MIT License" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node-%3E%3D22.15.0-339933?logo=nodedotjs&logoColor=white" alt="Node >= 22.15.0" /></a>
 </p>
 
-### 4-Layer Memory Model
+<p>
+  <a href="#hosts"><img src="https://img.shields.io/badge/DSH%20NEXT-Ready-2563EB" alt="DSH NEXT Ready" /></a>
+  <a href="#hosts"><img src="https://img.shields.io/badge/Codex%20CLI-Ready-0F172A" alt="Codex CLI Ready" /></a>
+  <a href="#hosts"><img src="https://img.shields.io/badge/Claude%20Code-Ready-D97706" alt="Claude Code Ready" /></a>
+  <a href="#hosts"><img src="https://img.shields.io/badge/OpenClaw-Coming%20Soon-64748B" alt="OpenClaw Coming Soon" /></a>
+  <a href="#hosts"><img src="https://img.shields.io/badge/Hermes-Coming%20Soon-64748B" alt="Hermes Coming Soon" /></a>
+</p>
 
-| Layer | Formal Representation | Visibility & Responsibility |
-| --- | --- | --- |
-| **Layer 1 · Native Trajectory** | $\tau_{1:t}$ | Read-only host storage on disk (`.jsonl`, `.v4.jsonl.zstd`, SQLite `state.db`); the single source of truth |
-| **Layer 2 · Episodic Memory** | $\mathcal{E}_t$ | Readable by both; strictly **append-only** event summaries (`^e<N>` anchors) bound to exact trajectory line/primary-key refs and media paths |
-| **Layer 3 · Semantic Memory** | $\mathcal{S}_t$ | Readable by both; distilled stable facts and user preferences (`^s<M>` anchors) evolved via an explicit five-state lifecycle without silent deletion |
-| **Layer 4 · Working Context** | $\mathcal{H}_t$ | Foreground `Reasoner` only; active conversation window enriched with compact committed deltas $\Delta_t$ from `DeltaSynchronizer` |
+[Why ARM](#why-arm) · [Framework & Results](#method) · [Quick Start](#quickstart) · [Local WebUI](#webui) · [Hosts](#hosts) · [CLI & Packages](#cli) · [Citation](#citation)
 
-### Semantic Five-State Lifecycle
+<p>
+  <strong>English</strong> · <a href="./README_CN.md">简体中文</a>
+</p>
 
-| State | Markdown Convention | Meaning & Effect |
-| --- | --- | --- |
-| `active` | `Use Tailwind v4 across packages (source: [[#^e5]]) ^s2` | Current valid fact; synchronized to foreground via $\Delta_t$ |
-| `superseded` | `~~Meeting is at 9:00 AM~~ → see [[#^s2]] (source: [[#^e2]]) ^s1` | Replaced by a newer fact while keeping `^s1` intact to prevent broken references |
-| `stale` | `~~Temporary debug flag enabled~~ [stale] (source: [[#^e4]]) ^s3` | Outdated due to time or environment shifts with no direct replacement yet |
-| `contradicted` | `~~Server listens on 3000~~ [contradicted: see [[#^s6]]] (source: [[#^e6]]) ^s4` | Directly refuted by newer high-confidence evidence |
-| `downgraded` | `~~Prefer YAML over JSON~~ [downgraded] (source: [[#^e7]]) ^s5` | Priority lowered following explicit instructions or narrowed scope |
+</div>
 
-### Asynchronous Closed-Loop Pipeline
+---
+
+This repository is the **agent-host plugin implementation** of our KDD 2027 paper, ***Memory in the Background: Asynchronous Reasoner–Memorizer Framework for Long-Horizon Agents*** (project page source: [WIndki/arm-project-website](https://github.com/WIndki/arm-project-website); benchmark reproduction code: [WIndki/ARM-Framework](https://github.com/WIndki/ARM-Framework)).
+
+It brings the ARM architecture directly into everyday coding agents — **DeepSeek Harness (DSH NEXT)**, **Codex CLI**, and **Claude Code** *(with **OpenClaw** and **Hermes** coming soon)* — backed by a plain-text Obsidian Markdown memory vault (`.arm/memories.md`) and a local inspection UI (`arm ui`).
+
+---
+
+<a id="why-arm"></a>
+
+## Why ARM?
+
+Long-horizon agents run into two recurring failure modes as interaction histories grow:
+
+1. **Long-Context Degradation**: Keeping the full raw interaction history in the prompt makes LLMs progressively worse at locating and using relevant facts.
+2. **Reasoning–Memory Context Competition**: Externalizing memory helps, but when the same foreground Reasoner must manage, update, and reorganize memory inside its task-time context, memory maintenance competes with task reasoning for the same context budget.
+
+Human memory works differently: memory consolidation happens in the background without occupying focal attention. Following this idea, ARM adopts **Reasoning–Memory Decoupling**:
+
+- **Foreground Reasoner** focuses strictly on solving the current task inside a compact task-time context.
+- **Background Memorizer** asynchronously compresses newly accumulated trajectories into episodic and semantic memory.
+- **Deterministic Harness** solves the two spatiotemporal challenges created by decoupling — **provenance** (preventing ungrounded memory loss) and **freshness** (delivering timely updates) — through **Provenance Verification** and **Delta Synchronization**.
+
+### Key Findings from the Paper (KDD 2027)
+
+| Evaluation | Setting | Key Result |
+| :--- | :--- | :--- |
+| **Context Competition** (`LongMemEval-S`, H5 → H100) | Cumulative 5 to 100 sessions | ARM keeps **67.5%** accuracy at H100, vs. **48.2%** Full-Context and **37.8%** In-Context Memory Management, with roughly half of total tokens visible to the Reasoner |
+| **Online Streaming** (`AgentMemoryBench`, 272 LoCoMo sessions) | Continuous sessions & queries (`Qwen3.5-Plus`) | Asynchronous background execution cuts total runtime by **49.1%** vs. synchronous `ARM-Sync` while maintaining comparable accuracy (**92.9%** Single-hop, **81.8%** Open-domain) |
+| **LoCoMo Overall** (`Claude Sonnet 4.5`) | 4 question categories | Ranks **#1 on 7 of 8** quality metrics (**61.2** Single-hop F1, **52.6** Multi-hop F1, **55.7** Temporal F1) with the shortest amortized construction time (**1.02 s/turn**) |
+| **Memory Grounding Audit** (Appendix Table 10) | 1,000 sampled memory entries | **0 / 1,000** incorrect entries (**97.8%** episodic supported, **94.6%** semantic supported) |
+
+> Full benchmark scripts, prompt templates, and ablation tables are in [WIndki/ARM-Framework](https://github.com/WIndki/ARM-Framework) and on the [Project Page](https://github.com/WIndki/arm-project-website).
+
+---
+
+<a id="method"></a>
+
+## Framework & Architecture
+
+<p align="center">
+  <img src="./assets/images/arm-architecture.svg" alt="ARM Asynchronous Reasoner-Memorizer Framework Architecture" width="880" />
+</p>
+
+### Four-Level Hierarchical Memory
+
+ARM organizes memory into four levels with clear visibility and update rules:
+
+| Level | Content | Visibility | Update Rule |
+| :--- | :--- | :--- | :--- |
+| **Level 1 · Trajectory (`τ`)** | Raw observations and actions (read directly from host-native logs; never copied into `.arm/`) | Reasoner & Memorizer | Read-only ground truth |
+| **Level 2 · Episodic Memory (`E`)** | Concrete event evidence (`^eN`) with provenance links to source trajectory entries and images | Reasoner & Memorizer | Strictly **append-only** |
+| **Level 3 · Semantic Memory (`S`)** | Generalized facts (`^sM`) with explicit status and provenance links to episodic/trajectory evidence | Reasoner & Memorizer | **Status-tracked**, never silently deleted |
+| **Level 4 · Working Memory (`H`)** | Active task history, synchronized semantic deltas (`Δt`), and on-demand retrieved entries | Reasoner only | Task-time context |
+
+### Three Core Modules
+
+1. **Incremental Compression**: Instead of reprocessing the entire history, the Memorizer reads only the newly accumulated trajectory slice since its last cursor and proposes two operations via localized `apply_patch` diffs: *Add memory* (new episodic or semantic entries) and *Revise memory status* (transitioning an existing semantic entry across `active`, `superseded`, `stale`, `contradicted`, or `downgraded`).
+2. **Provenance Verification**: Before anything is committed, the deterministic Harness checks structural validity, append-only episodic constraints, direct trajectory references, and transitive `Semantic → Episodic → Trajectory` links. If any candidate entry fails, the entire candidate batch is rejected and structured validation errors are sent back to the Memorizer for regeneration. *(Honest boundary: verification guarantees structural and link integrity; factual accuracy of model summaries remains model-dependent.)*
+3. **Delta Synchronization**: Rather than re-injecting the entire memory store, the Harness computes the semantic delta `Δt` since the Reasoner's last synced version `ρ` and injects only changed semantic entries through native host hooks — keeping foreground working context compact and leaving static host system prompts untouched for prompt-cache efficiency.
+
+### Six-Step Runtime Pipeline
 
 ```mermaid
-flowchart LR
-    FG["Host Harness (Reasoner)"] -->|"Write Native Transcript"| TR["NativeTrajectoryReader (Read-Only)"]
-    TR -->|"Incremental Slice"| SCH["AsyncScheduler (Coalescing)"]
-    SCH -->|"Batch Job"| MEM["MemorizerAgent (apply_patch)"]
-    WS["Workspace & Media"] -.->|"read_file / grep / glob"| MEM
-    MEM -->|"Unified Diff"| TX["StagedMemoryTransaction"]
-    TX -->|"Validate Diff & Provenance"| PV["ProvenanceVerifier"]
-    PV -->|"Fail: Structured Errors"| MEM
-    PV -->|"Pass: Atomic Commit + Rollover"| OB["Obsidian Vault (.arm/memories.md)"]
-    OB -->|"Committed Semantic Diff Δ_t"| DS["DeltaSynchronizer"]
-    DS -->|"Inject Increment (Zero Cache Bust)"| FG
-    FG -.->|"On-Demand Native read_file / grep"| OB
+flowchart TB
+    subgraph FG ["Foreground · Reasoner"]
+        direction LR
+        S1["1. Reason & Act (H)"] --> S2["2. Native Trajectory (τ)"]
+    end
+
+    subgraph BG ["Background · Memorizer & Harness"]
+        direction LR
+        S3["3. Episodic (E)"] --> S4["4. Semantic (S)"] --> S5["5. Provenance Verify"]
+        S5 -. "Reject & retry" .-> S3
+    end
+
+    S2 -->|"Cursor slice"| S3
+    S5 -->|"6. Commit & Delta Sync Δt"| S1
+
+    style FG fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
+    style BG fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
+    style S1 fill:#eff6ff,stroke:#3b82f6,stroke-width:2px,color:#1e3a8a
+    style S2 fill:#f1f5f9,stroke:#64748b,stroke-width:1.5px,color:#334155
+    style S3 fill:#fffbeb,stroke:#d97706,stroke-width:1.8px,color:#78350f
+    style S4 fill:#eef2ff,stroke:#6366f1,stroke-width:1.8px,color:#312e81
+    style S5 fill:#ecfdf5,stroke:#059669,stroke-width:2px,color:#065f46
 ```
 
----
+### How the Plugin Implements This in Real Coding Hosts
 
-<a id="whitebox"></a>
+To make ARM practical inside real coding agents without getting in their way, this plugin adds four host-integration guarantees:
 
-## 🔍 White-Box Obsidian Vault & Drill-Down
-
-Black-box vector stores leave developers guessing when recall fails. ARM persists all consolidated memories as plain, human-readable **Obsidian Markdown** inside `<workspace>/.arm/`:
+- **Zero foreground tool injection**: No custom `memory_save` or `memory_search` tools are added to the host's prompt; the foreground Reasoner inspects `.arm/memories.md` on demand with its own built-in file tools.
+- **Zero trajectory duplication**: `NativeTrajectoryReader` reads each host's existing log format in place (`.jsonl`, `.v4.jsonl.zstd`, or SQLite) by cursor.
+- **White-box Obsidian vault**: Episodic and semantic memory live as readable Markdown in `<workspace>/.arm/memories.md` (with automatic rollover archives `memories_001.md`, …), so both humans and agents can trace every claim deterministically:
 
 <p align="center">
-  <img src="./assets/images/provenance-drilldown.svg" alt="White-Box Obsidian Vault and Provenance Drill-Down" width="860" />
+  <img src="./assets/images/provenance-drilldown.svg" alt="White-Box Obsidian Vault and Provenance Drill-Down" width="880" />
 </p>
 
-### Sample `.arm/memories.md`
+<details>
+<summary><strong>Example <code>.arm/memories.md</code> and semantic status conventions</strong></summary>
 
 ```markdown
 ---
-version: 2
+version: 4
 status: active
 prev: "[[memories_001]]"
-trajectory: "transcript.jsonl"
+trajectory: "codex-rollout.jsonl"
 ---
 
 ## Archive Index
 
-[[memories_001]]: Inspected cube net [[puzzle_01.png]] and initial corner crops; full early trace preserved in archive volume.
+[[memories_001]]: Initialized TypeScript monorepo layout and baseline test harness.
 
 ## Episodic
 
-Loaded source image ![[puzzle_01.png]] showing an unfolded 6-face cube net (transcript.jsonl:L2) ^e1
+User asked to schedule future weekly syncs at 9:00 AM (codex-rollout.jsonl:L12) ^e2
 
-Cropped top-left corner [[crop_1.png]]; initial reading looked like letter F (transcript.jsonl:L12) ^e2
+Inspected architecture diagram ![[diagram.png]] and verified foreground hosts register zero memory tools (codex-rollout.jsonl:L34) ^e3
 
-Re-cropped with higher contrast ![[crop_3.png]] and confirmed the symbol is a mirrored E (transcript.jsonl:L41) ^e3
+User moved weekly syncs to 3:00 PM to avoid morning standup conflicts (codex-rollout.jsonl:L58) ^e4
 
 ## Semantic
 
-~~Top-left symbol is letter F~~ → see [[#^s2]] (source: [[#^e2]]) ^s1
+~~Weekly syncs are scheduled at 9:00 AM~~ → see [[#^s3]] (source: [[#^e2]]) ^s2
 
-Top-left symbol on [[puzzle_01.png]] is a mirrored E determining initial fold orientation (source: [[#^e3]], [[crop_3.png]]) ^s2
+Weekly syncs are scheduled at 3:00 PM (source: [[#^e4]]) ^s3
+
+Foreground host harnesses register zero custom memory tools and receive semantic deltas between turns (source: [[#^e3]], [[diagram.png]]) ^s4
 ```
 
-### Deterministic Drill-Down & Workspace Layout
-
-| Need | Inspect First | Deterministic Drill-Down |
-| --- | --- | --- |
-| Check active facts & updated preferences | `.arm/memories.md` → `## Semantic` | Follow `[[#^eN]]` to Episodic context and check whether older assertions are `superseded` / `contradicted` |
-| Verify screenshots, error snippets, or exact actions | `.arm/memories.md` → `## Episodic` | Open embedded `![[image.png]]` assets or jump directly to `(transcript.jsonl:L41)` in the host log |
-| Trace archived long-horizon history | `.arm/memories.md` → `## Archive Index` | Inspect frozen `.arm/memories_001.md` (globally monotonic `^eN` / `^sM` IDs never collide across rollovers) |
-| Debug scheduler cursors, verification retries & telemetry | `.arm/.state/` (gitignored) | Inspect `state.json`, `semantic-changelog.jsonl`, `telemetry.jsonl`, or open `arm ui` |
-
----
-
-<a id="quickstart"></a>
-
-## 🚀 Quick Start
-
-> **Prerequisite**: **Node.js `>= 22.15.0`** (uses built-in `node:sqlite` and native `zstd` decompression)
-
-### Option 1: Install via npm (Recommended)
-
-All 8 `@windki/arm-*` packages are published to the public npm registry—no repository clone required:
-
-```bash
-# 1. Install @windki/arm-cli globally (pnpm or npm)
-pnpm add -g @windki/arm-cli
-# or: npm install -g @windki/arm-cli
-
-# 2. Auto-detect installed hosts and attach ARM cleanly
-#    (Automatically opens the arm ui config page if LLM credentials are not set yet)
-arm install all
-```
-
-Or target a specific host, scope, or preview changes safely first:
-
-```bash
-arm install codex --dry-run                # Preview exact target files without writing
-arm install codex                          # User-level Codex CLI hooks
-arm install dsh --profile desktop          # DeepSeek Harness desktop profile
-arm install claude --scope workspace       # Workspace-scoped Claude Code hooks
-arm uninstall all                          # Remove ARM cleanly while preserving user settings
-```
-
-### Option 2: One-Line Installer Scripts
-
-The installer scripts verify Node.js `>= 22.15.0`, install `@windki/arm-cli` globally (falling back to cloning/building the repository when needed), run `arm install`, and open `arm ui` if credentials are missing:
-
-- **Windows (PowerShell 7)**:
-  ```powershell
-  irm https://raw.githubusercontent.com/WIndki/ARM-Framework-Plugin/main/scripts/install.ps1 | iex
-  ```
-  Source: [scripts/install.ps1](./scripts/install.ps1).
-
-- **macOS / Linux**:
-  ```sh
-  curl -fsSL https://raw.githubusercontent.com/WIndki/ARM-Framework-Plugin/main/scripts/install.sh | sh
-  ```
-  Source: [scripts/install.sh](./scripts/install.sh).
-
-### Option 3: Let Your Agent Install It
-
-<details>
-<summary><b>Expand copy-ready Agent installation prompt (works with DSH NEXT / Codex / Claude / OpenClaw / Hermes)</b></summary>
-
-```markdown
-Please install and configure the ARM (Asynchronous Reasoner-Memorizer) workspace memory plugin in this environment. Repository: https://github.com/WIndki/ARM-Framework-Plugin
-
-Execute these steps strictly in order and report actual command outputs at every step without skipping verification:
-
-1. Check Prerequisites
-   - Verify `node -v` is `v22.15.0` or higher.
-   - Identify the current host harness (`dsh` / `codex` / `claude` / `openclaw` / `hermes`).
-
-2. Prepare `@windki/arm-cli`
-   - If already inside the `ARM-Framework-Plugin` repository, run `pnpm install --lockfile=false && pnpm build` and use `node ./packages/cli/dist/bin.js`.
-   - Otherwise install `@windki/arm-cli` globally with `pnpm add -g @windki/arm-cli` (or `npm install -g @windki/arm-cli`) and use `arm`; if npm registry access is unavailable, clone the repo into `~/.arm/repo` and build it.
-
-3. Install for Your Host (preserve existing user config; pass `--no-ui` during install so verification is non-blocking)
-   - DeepSeek Harness (`dsh`):
-     - Run `arm install dsh --no-ui` (add `--profile desktop` if needed).
-     - Verify the profile `package.json` includes `@windki/arm-dsh` and user `cordis.patch.yml` was untouched.
-   - Codex CLI (`codex`):
-     - Run `arm install codex --dry-run`, then `arm install codex --no-ui` (idempotently writes nested `~/.codex/hooks.json` without touching `config.toml` `notify`).
-     - Alternatively, for Codex Marketplace install (choose ONE only—never enable both `hooks.json` and Marketplace simultaneously): `codex plugin marketplace add WIndki/ARM-Framework-Plugin` and `codex plugin add arm-memory@arm-memory-marketplace`.
-     - Remind the user to trust the new hooks via `/hooks` (or Codex settings).
-   - Claude Code / OpenClaw / Hermes:
-     - Run `arm install <claude|openclaw|hermes> --no-ui` (or `arm install all --no-ui`).
-
-4. Configure Model & Verify
-   - Run `arm config show` to check whether `apiKey` (or `apiKeyEnv`) is already configured.
-   - If unconfigured, launch `arm ui --open --workspace .` and share the local URL with the user to enter Provider / Base URL / Model / API Key (never commit or store plaintext keys inside repo files).
-   - Run `arm verify --workspace .` and `arm status --workspace .` to verify `.arm/memories.md` passes validation.
-```
+| Status | Markdown Form | Meaning |
+| :--- | :--- | :--- |
+| `active` | `Fact text (source: [[#^e4]]) ^s3` | Current valid fact synced via `Δt` |
+| `superseded` | `~~Old fact~~ → see [[#^s3]] (source: [[#^e2]]) ^s2` | Replaced by a newer active entry while keeping `^s2` intact |
+| `stale` | `~~Old note~~ [stale] (source: [[#^e5]]) ^s6` | Outdated, with no replacement yet |
+| `contradicted` | `~~Old claim~~ [contradicted: see [[#^s7]]] (source: [[#^e7]]) ^s5` | Directly contradicted by newer evidence |
+| `downgraded` | `~~Old preference~~ [downgraded] (source: [[#^e8]]) ^s8` | Deprioritized by explicit user instructions |
 
 </details>
 
 ---
 
+<a id="quickstart"></a>
+
+## Quick Start
+
+> **Requirement**: **Node.js `>= 22.15.0`** (uses built-in `node:sqlite` and native `zstd` support).
+
+### 1. Install `@windki/arm-cli`
+
+```bash
+pnpm add -g @windki/arm-cli
+# or: npm install -g @windki/arm-cli
+```
+
+Or run the bootstrap script (checks Node.js, installs `@windki/arm-cli`, attaches detected hosts, and opens the setup UI in an interactive terminal when no API key is set):
+
+- **Windows (PowerShell 7)**:
+  ```powershell
+  irm https://raw.githubusercontent.com/WIndki/ARM-Framework-Plugin/main/scripts/install.ps1 | iex
+  ```
+- **macOS / Linux**:
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/WIndki/ARM-Framework-Plugin/main/scripts/install.sh | sh
+  ```
+
+<details>
+<summary><strong>Or let your coding agent install ARM for you (copy-ready prompt)</strong></summary>
+
+```markdown
+Please install and configure ARM (https://github.com/WIndki/ARM-Framework-Plugin) in this environment.
+Run each step in order and report actual command outputs:
+
+1. Confirm `node -v` is `v22.15.0` or higher and identify the current host (`dsh`, `codex`, or `claude`).
+2. Install `@windki/arm-cli` globally with `pnpm add -g @windki/arm-cli` (or `npm install -g @windki/arm-cli`).
+   If running inside a local `ARM-Framework-Plugin` checkout, run `pnpm install --lockfile=false && pnpm build` and use `node ./packages/cli/dist/bin.js`.
+3. Preview first with `arm install <dsh|codex|claude> --dry-run`, then attach with `--no-ui`:
+   - DeepSeek Harness: `arm install dsh --profile desktop --no-ui` (leaves `cordis.patch.yml` untouched)
+   - Codex CLI: `arm install codex --no-ui` (writes `~/.codex/hooks.json` without modifying `config.toml`; remind me to approve trust in `/hooks`)
+   - Claude Code: `arm install claude --no-ui` (add `--scope workspace` for project-scoped hooks)
+4. Run `arm config show`. If no API key is configured, run `arm ui --open --workspace .` and share the local URL so I can enter Provider / Model / API Key safely.
+5. Run `arm verify --workspace .` and `arm status --workspace .` to verify the workspace memory vault.
+```
+
+</details>
+
+### 2. Attach a Host
+
+Ready hosts today: **DeepSeek Harness (DSH NEXT)**, **Codex CLI**, and **Claude Code**. (**OpenClaw** and **Hermes** are **Coming Soon** — preview packages are published on npm, full release is in progress.)
+
+```bash
+# Preview changes without modifying files
+arm install codex --dry-run
+
+# Attach a specific host
+arm install dsh --profile desktop      # DeepSeek Harness (restart or reload the profile afterward)
+arm install codex                      # Codex CLI (~/.codex/hooks.json; approve trust in /hooks)
+arm install claude                     # Claude Code (~/.claude/settings.json; or --scope workspace)
+
+# Or attach all detected hosts at once
+arm install all
+```
+
+> **Codex Marketplace option**: You can also install via `codex plugin marketplace add WIndki/ARM-Framework-Plugin` and `codex plugin add arm-memory@arm-memory-marketplace`. Use **either** `arm install codex` **or** Marketplace, not both.
+
+### 3. Configure the Memorizer Model & Verify
+
+When running `arm install` in an interactive terminal without credentials, the local WebUI opens automatically. You can launch it anytime:
+
+```bash
+arm ui --open --workspace .
+```
+
+1. Open **Settings**, choose a provider preset (**OpenAI**, **Anthropic**, or **DeepSeek / OpenAI-Compatible**), add your API key or environment variable name, and click **Test connection**.
+2. Check workspace status right away — and once your first coding session initializes `.arm/memories.md`, run `arm verify` anytime to check provenance integrity:
+
+```bash
+arm status --workspace .
+arm verify --workspace .    # After your first session creates .arm/memories.md
+```
+
+---
+
+<a id="webui"></a>
+
+## Local WebUI (`arm ui`)
+
+`arm ui` runs a local web console on `127.0.0.1` for inspecting memory state, verifying provenance chains, and managing settings without editing JSON by hand. It supports **English / 简体中文** and **Light / Dark** themes.
+
+```bash
+arm ui --open --workspace .          # Start and open in your browser
+arm ui --port 4321 --workspace .     # Bind to a specific local port
+```
+
+### Overview & Runtime Telemetry
+
+Shows daemon status, committed memory version, active semantic count, prompt-cache hit rate, and batch latency, with **Verify** and **Drain** actions in the header.
+
+<p align="center">
+  <img src="./assets/images/webui-overview.png" alt="ARM Local WebUI — Overview and Telemetry" width="880" />
+</p>
+
+### Memory Vault & Provenance Drawer
+
+Browse `.arm/memories.md` and rollover archives (`memories_001.md`, …), filter by lifecycle status, and click **Provenance** on any semantic block to inspect its citation chain (`Semantic → Episodic → Trajectory`) and linked assets.
+
+<p align="center">
+  <img src="./assets/images/webui-vault.png" alt="ARM Local WebUI — Memory Vault and Provenance Drawer" width="880" />
+</p>
+
+### Settings & Live Connection Test
+
+Manage **Workspace** overrides separately from **Global** defaults, switch provider presets, adjust `reasoningEffort` (defaults to `none` for low latency and cost), and verify credentials with **Test connection** before saving.
+
+<p align="center">
+  <img src="./assets/images/webui-settings.png" alt="ARM Local WebUI — Settings and Provider Presets" width="880" />
+</p>
+
+| Page | Purpose |
+| :--- | :--- |
+| **Overview** | Daemon state, committed version, cache hit rate, batch latency charts, and **Verify** / **Drain** triggers |
+| **Memory Vault** | Rendered or raw Markdown view of active and archived memory files, status filters, and the **Provenance** drawer |
+| **Evolution** | Version-by-version history of semantic additions and status revisions (`superseded`, `stale`, `contradicted`, `downgraded`) |
+| **Runtime & Telemetry** | Per-source trajectory cursors, queue lag, verification counts, and recent batch records |
+| **Hosts & Setup** | Detected host adapters with copyable install and uninstall commands |
+| **Settings** | Global vs. Workspace provider, model, base URL, API key / env var, reasoning effort, and advanced thresholds |
+
+---
+
 <a id="hosts"></a>
 
-## 🔌 Supported Host Harnesses
+## Supported Host Harnesses
 
-| Host Harness | Adapter Package | Native Transcript Store | Integration Mechanism | $\Delta_t$ Delivery | Install Command |
-| --- | --- | --- | --- | --- | --- |
-| **DeepSeek Harness (DSH NEXT)** | [`@windki/arm-dsh`](https://www.npmjs.com/package/@windki/arm-dsh) | `session.v4.jsonl.zstd` / `session.jsonl` | Cordis bundle (`agent/created`, runtime lifecycle); updates profile `package.json`, **leaves `cordis.patch.yml` untouched** | Waterfall context hook (`appendDeltaMessages`) | `arm install dsh --profile desktop` |
-| **Codex CLI** | [`@windki/arm-codex`](https://www.npmjs.com/package/@windki/arm-codex) | `rollout-*.jsonl` | Nested `~/.codex/hooks.json` (self-contained `dist/hook.js`); **preserves `config.toml` `notify`** | `UserPromptSubmit` → `additionalContext` | `arm install codex` |
-| **Claude Code** | [`@windki/arm-claude`](https://www.npmjs.com/package/@windki/arm-claude) | Claude transcript `.jsonl` | `~/.claude/settings.json` (`UserPromptSubmit`, `PostToolUse`, `Stop`, `SessionEnd`) | `additionalContext` | `arm install claude` |
-| **OpenClaw** | [`@windki/arm-openclaw`](https://www.npmjs.com/package/@windki/arm-openclaw) | OpenClaw session `.jsonl` | `~/.openclaw/openclaw.json` (`plugins.load.paths` & `entries.arm-memory`) | `prependContext` | `arm install openclaw` |
-| **Hermes** | [`@windki/arm-hermes`](https://www.npmjs.com/package/@windki/arm-hermes) | `state.db` (`SQLite` read-only) | Deploys `~/.hermes/plugins/arm_memory_provider.py` + `arm_memory_config.json` | Python `MemoryProvider` context block | `arm install hermes` |
-
-### Notes for DSH NEXT & Codex CLI
-
-- **DSH NEXT**: After running `arm install dsh --profile desktop`, restart **DSH NEXT** (or reload the profile) to activate `@windki/arm-dsh`. When installing directly from a local monorepo checkout, `arm install dsh` automatically packs local tarballs and isolates the `@windki/arm-core` override inside `pnpm-workspace.yaml` (restored cleanly on failure or uninstall).
-- **Codex CLI**: Alongside direct `~/.codex/hooks.json` registration (`arm install codex`), the repo also ships standard plugin marketplace metadata at [.agents/plugins/marketplace.json](./.agents/plugins/marketplace.json). Use **one method only** to avoid duplicate hook execution, and approve trust in Codex via `/hooks` (or settings) after first install.
+| Host Harness | Status | Native Trajectory Store | Integration Mechanism | Install Command |
+| :--- | :---: | :--- | :--- | :--- |
+| **DeepSeek Harness (DSH NEXT)** | **Ready** | `session.v4.jsonl.zstd` / `session.jsonl` | Cordis plugin in profile `package.json` (`cordis.patch.yml` untouched) | `arm install dsh --profile desktop` |
+| **Codex CLI** | **Ready** | `rollout-*.jsonl` | `~/.codex/hooks.json` or Codex Marketplace (`config.toml` preserved) | `arm install codex` |
+| **Claude Code** | **Ready** | Claude transcript `.jsonl` | `~/.claude/settings.json` (or workspace `.claude/settings.json`) | `arm install claude` |
+| **OpenClaw** | **Coming Soon** | OpenClaw session `.jsonl` | Preview package published on npm; full launch coming soon | *Coming soon* |
+| **Hermes** | **Coming Soon** | `state.db` (SQLite read-only) | Preview package (`$HERMES_HOME/plugins/arm-memory/`) on npm; full launch coming soon | *Coming soon* |
 
 ---
 
 <a id="cli"></a>
 
-## 🛠️ CLI, Model Configuration & Local WebUI
+## CLI Reference, Configuration & npm Packages
 
 ### CLI Commands
 
-| Command | Purpose |
-| --- | --- |
-| `arm install <host\|all>` | Idempotently attach host hooks/plugins (`--dry-run`, `--scope`, `--profile`, `--no-ui`), opening WebUI if credentials are missing |
-| `arm uninstall <host\|all>` | Remove ARM entries cleanly without overwriting user-owned configs |
+> In an interactive terminal, `arm` prints progress lines and concise summaries. Pass `--json` for strict JSON output (command reports also default to JSON when `stdout` is piped).
+
+| Command | Description |
+| :--- | :--- |
+| `arm install <host\|all> [--dry-run] [--scope user\|workspace] [--profile <name>] [--no-ui]` | Attach ARM idempotently to host harnesses |
+| `arm uninstall <host\|all> [--dry-run] [--scope user\|workspace] [--profile <name>]` | Remove ARM entries while preserving user-owned configs |
+| `arm ui [--port <n>] [--workspace <dir>] [--open]` | Start the local WebUI console |
+| `arm status [--workspace <dir>] [--session <id>]` | Show committed version, trajectory cursors, and queue lag |
+| `arm verify [--workspace <dir>] [--session <id>]` | Run `ProvenanceVerifier` on `.arm/memories.md` |
+| `arm drain [--workspace <dir>] [--session <id>] [--timeout <ms>]` | Wait for queued background batches to finish |
+| `arm config [show\|get <key>\|set <key> <value>\|unset <key>] [--workspace <dir>]` | Read or update global (`~/.arm/config.json`) or workspace (`.arm/config.json`) settings |
 | `arm daemon [start\|serve\|stop\|status]` | Manage the local `ArmDaemon` background worker |
-| `arm hook <host> <pull\|notify\|drain>` | Host lifecycle webhook entrypoint driving async queue notifications |
-| `arm status [--workspace <dir>] [--session <id>]` | Inspect committed semantic version, trajectory cursors, and queue lag |
-| `arm verify [--workspace <dir>] [--session <id>]` | Run deterministic `ProvenanceVerifier` checks on workspace `memories.md` |
-| `arm drain [--workspace <dir>] [--session <id>] [--timeout <ms>]` | Wait for queued background consolidation to flush |
-| `arm config [show\|get <key>\|set <key> <value>] [--workspace <dir>]` | Inspect or update global/workspace settings (credentials masked on output) |
-| `arm ui [--port <n>] [--workspace <dir>] [--open]` | Launch the local WebUI to browse memories, edit model config, test connectivity, and view telemetry |
+| `arm hook <host> <pull\|notify\|drain>` | Internal host lifecycle hook entrypoint |
 
-### Provider Configuration & Precedence
+### Model Configuration
 
-Global configuration lives at `~/.arm/config.json` (overridable via `ARM_STATE_DIR`), with optional per-workspace overrides at `<workspace>/.arm/config.json`. Explicit `apiKey` takes precedence over `apiKeyEnv`.
+Global settings live at `~/.arm/config.json` (overridable via `ARM_STATE_DIR`), with optional workspace overrides at `<workspace>/.arm/config.json`. Explicit `apiKey` overrides `apiKeyEnv`.
 
-| `memorizerProvider` | Example Models | Configuration Notes |
-| --- | --- | --- |
-| `openai` (default) | `gpt-5.4-mini` | Reads `OPENAI_API_KEY` by default; customize via `memorizerModel` and `apiKeyEnv` |
-| `anthropic` | Claude models | Specify model name and set `apiKeyEnv` to `ANTHROPIC_API_KEY` (or your custom env var) |
-| `openai-compatible` | `deepseek-chat` / `deepseek-flash` | Set Chat Completions `baseUrl` (e.g., `https://api.deepseek.com`), model ID, and API key — or configure via `arm ui --open` and click **Test connection** |
+| `memorizerProvider` | Example Model | Notes |
+| :--- | :--- | :--- |
+| `openai` *(default)* | `gpt-5.4-mini` | Reads `OPENAI_API_KEY` by default |
+| `anthropic` | Claude models | Set `memorizerModel` and `apiKeyEnv` (`ANTHROPIC_API_KEY`) |
+| `openai-compatible` | `deepseek-chat` / `deepseek-flash` | Set Chat Completions `baseUrl` (e.g., `https://api.deepseek.com`), model ID, and API key |
 
-- **Reasoning Effort (`reasoningEffort`, default `none`)**: Background memory consolidation defaults to `none` (lowest thinking / reasoning disabled where supported) to keep memory generation fast and low-cost. Override anytime via `arm config set reasoningEffort <none|minimal|low|medium|high|default>` or in `arm ui` (`default` leaves provider reasoning settings unspecified).
+- **`reasoningEffort` (default `none`)**: Requests the lowest reasoning level supported by the provider to keep background consolidation fast and inexpensive. Override via `arm ui` or `arm config set reasoningEffort <none|minimal|low|medium|high|default>`.
 
----
+### Published npm Packages
 
-<a id="packages"></a>
+All 8 packages are published on npm under `@windki/arm-*`:
 
-## 📦 Published npm Packages
-
-| Package | npm Registry | Responsibility |
-| --- | --- | --- |
-| `@windki/arm-core` | [npmjs.com/package/@windki/arm-core](https://www.npmjs.com/package/@windki/arm-core) | Trajectory reader abstractions, `MemorizerAgent`, `StagedMemoryTransaction`, `ProvenanceVerifier`, `AsyncScheduler`, `DeltaSynchronizer`, and `ArmDaemon` |
-| `@windki/arm-cli` | [npmjs.com/package/@windki/arm-cli](https://www.npmjs.com/package/@windki/arm-cli) | `arm` CLI binary, cross-host installer/uninstaller, hook dispatcher, and daemon lifecycle commands |
-| `@windki/arm-webui` | [npmjs.com/package/@windki/arm-webui](https://www.npmjs.com/package/@windki/arm-webui) | Local WebUI server for white-box Obsidian memory browsing, multimodal asset inspection, settings, and connection testing |
-| `@windki/arm-dsh` | [npmjs.com/package/@windki/arm-dsh](https://www.npmjs.com/package/@windki/arm-dsh) | DeepSeek Harness Cordis plugin, `.v4.jsonl.zstd` read-only reader, and localized UI metadata |
-| `@windki/arm-codex` | [npmjs.com/package/@windki/arm-codex](https://www.npmjs.com/package/@windki/arm-codex) | Codex CLI plugin manifest, self-contained single-file `dist/hook.js`, and rollout JSONL reader |
-| `@windki/arm-claude` | [npmjs.com/package/@windki/arm-claude](https://www.npmjs.com/package/@windki/arm-claude) | Claude Code lifecycle hooks, transcript JSONL reader, and `additionalContext` injection |
-| `@windki/arm-openclaw` | [npmjs.com/package/@windki/arm-openclaw](https://www.npmjs.com/package/@windki/arm-openclaw) | OpenClaw lifecycle plugin hooks, session JSONL reader, and `prependContext` injection |
-| `@windki/arm-hermes` | [npmjs.com/package/@windki/arm-hermes](https://www.npmjs.com/package/@windki/arm-hermes) | Hermes read-only `SQLite` (`state.db`) reader and Python `MemoryProvider` bridge |
+| Package | Status | Scope |
+| :--- | :---: | :--- |
+| [`@windki/arm-core`](https://www.npmjs.com/package/@windki/arm-core) | Ready | Trajectory readers, `MemorizerAgent`, `StagedMemoryTransaction`, `ProvenanceVerifier`, `AsyncScheduler`, `DeltaSynchronizer`, `ArmDaemon` |
+| [`@windki/arm-cli`](https://www.npmjs.com/package/@windki/arm-cli) | Ready | `arm` CLI binary, host installers/uninstallers, hook dispatcher, and daemon commands |
+| [`@windki/arm-webui`](https://www.npmjs.com/package/@windki/arm-webui) | Ready | Local WebUI server and React console |
+| [`@windki/arm-dsh`](https://www.npmjs.com/package/@windki/arm-dsh) | Ready | DeepSeek Harness (DSH NEXT) Cordis plugin and `.v4.jsonl.zstd` reader |
+| [`@windki/arm-codex`](https://www.npmjs.com/package/@windki/arm-codex) | Ready | Codex CLI plugin manifest, standalone `dist/hook.js`, and rollout JSONL reader |
+| [`@windki/arm-claude`](https://www.npmjs.com/package/@windki/arm-claude) | Ready | Claude Code lifecycle hooks and transcript JSONL reader |
+| [`@windki/arm-openclaw`](https://www.npmjs.com/package/@windki/arm-openclaw) | Coming Soon (Preview) | OpenClaw plugin hooks and session JSONL reader (preview published; full launch pending) |
+| [`@windki/arm-hermes`](https://www.npmjs.com/package/@windki/arm-hermes) | Coming Soon (Preview) | Hermes `MemoryProvider` and SQLite `state.db` reader (preview published; full launch pending) |
 
 ---
 
-## 🧪 Development & Verification
+## Roadmap
 
-```powershell
-# Install workspace dependencies (pnpm 10 recommended)
-pnpm install --lockfile=false
+- [x] Four-level hierarchical Obsidian memory vault with rollover archives
+- [x] Background incremental compression (`MemorizerAgent`) and deterministic `ProvenanceVerifier`
+- [x] Asynchronous `ArmDaemon`, coalescing `AsyncScheduler`, and `DeltaSynchronizer`
+- [x] Local WebUI (`arm ui`) for vault browsing, provenance inspection, telemetry, and configuration
+- [x] Production integrations for **DeepSeek Harness (DSH NEXT)**, **Codex CLI**, and **Claude Code**
+- [ ] **OpenClaw** full release (coming soon)
+- [ ] **Hermes** full release (coming soon)
 
-# Run full lint (Biome), tsdown build, strict TypeScript typecheck, and Vitest suite across all 8 packages
-pnpm verify
+---
+
+<a id="citation"></a>
+
+## Citation
+
+If you build on ARM in your research or projects, please cite our KDD 2027 paper:
+
+```bibtex
+@inproceedings{wang2027arm,
+  title     = {Memory in the Background: Asynchronous Reasoner--Memorizer Framework for Long-Horizon Agents},
+  author    = {Wang, Jiawei and Huang, Mianjia and Lv, Zheqi and Le, Yuquan and Fang, Junfeng and Wang, Ziyuan and Ma, Qiwei and Yuan, Shaozu and Li, Xueqi and Quan, Zhe and Chua, Tat-Seng},
+  booktitle = {Proceedings of the 33rd ACM SIGKDD Conference on Knowledge Discovery and Data Mining (KDD)},
+  year      = {2027},
+  url       = {https://github.com/WIndki/ARM-Framework}
+}
 ```
-
-Optionally run live LLM end-to-end verification (reads `~/.arm/config.json` and verifies multimodal inspection, preference updates, and verification-driven self-repair in an isolated temporary workspace):
-
-```powershell
-$env:ARM_REAL_LLM_TEST = "1"
-pnpm --filter @windki/arm-core exec vitest run tests/e2e-real-llm.test.ts
-Remove-Item Env:ARM_REAL_LLM_TEST
-```
-
-For engineering conventions, strict pure-ESM rules, and architectural red lines, see [AGENTS.md](./AGENTS.md).
 
 ---
 
 <div align="center">
 
-MIT License · Built for Asynchronous Long-Horizon Agents
+[MIT License](./LICENSE)
 
 </div>

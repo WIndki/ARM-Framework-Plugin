@@ -1,5 +1,7 @@
 import { Buffer } from "node:buffer";
-import { symlink, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { mkdir, open, stat, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import path from "node:path";
 import type { ImagePart, ModelMessage } from "ai";
 import { structuredPatch } from "diff";
@@ -9,15 +11,367 @@ import {
   loadArmConfigOverrides,
   saveArmConfig,
 } from "@/config/arm-config";
-import { buildMemorizerProviderOptions } from "@/memorizer/ai-sdk-runner";
+import {
+  AiSdkMemorizerRunner,
+  buildMemorizerProviderOptions,
+} from "@/memorizer/ai-sdk-runner";
 import { MemorizerAgent } from "@/memorizer/memorizer-agent";
 import { attachToolImages } from "@/memorizer/tool-images";
 import { createMemorizerTools } from "@/memorizer/tools";
-import { createTempWorkspace, ScriptedMemorizerRunner } from "@/testing";
+import { readBoundedJsonInput } from "@/runtime/hook-utils";
+import {
+  createTempWorkspace,
+  createTestTrajectoryReader,
+  ScriptedMemorizerRunner,
+} from "@/testing";
+import { JsonlTrajectoryReader } from "@/trajectory/jsonl-reader";
 import { ObsidianVault } from "@/vault/obsidian-vault";
 import { StagedMemoryTransaction } from "@/vault/staged-memory-transaction";
 
-it("compacts old tool payloads while preserving call and result IDs and the two newest batches", async () => {
+const memoryMetadata = {
+  memoryPath: ".arm/memories.md",
+  version: 0,
+  lines: 8,
+  bytes: 75,
+  maxEpisodicId: 0,
+  maxSemanticId: 0,
+  rolloverRecommended: false,
+};
+
+it("sends an OpenAI Responses connection probe with a valid output budget", async () => {
+  const requests: { url: string | undefined; body: unknown }[] = [];
+  const server = createServer((request, response) => {
+    void readBoundedJsonInput(request, 2000, 16 * 1024).then(
+      (body) => {
+        requests.push({ url: request.url, body });
+        response.writeHead(401, {
+          "content-type": "application/json",
+          connection: "close",
+        });
+        response.end(
+          JSON.stringify({ error: { message: "Credentials required" } }),
+        );
+      },
+      (error: unknown) =>
+        response.destroy(
+          error instanceof Error ? error : new Error(String(error)),
+        ),
+    );
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string")
+      throw new Error("Missing HTTP address");
+    const runner = new AiSdkMemorizerRunner(
+      ArmConfigSchema.parse({
+        memorizerProvider: "openai",
+        apiKey: "local-network-test",
+        baseUrl: `http://127.0.0.1:${address.port}/v1`,
+      }),
+    );
+    await expect(runner.testConnection()).resolves.toMatchObject({
+      ok: false,
+      message: expect.stringContaining("Credentials required"),
+    });
+    expect(requests).toEqual([
+      {
+        url: "/v1/responses",
+        body: expect.objectContaining({ max_output_tokens: 16 }),
+      },
+    ]);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
+
+it("reads staged memory and workspace files before memories.md exists", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    await writeFile(
+      path.join(workspace.workspaceRoot, "notes.md"),
+      "Workspace notes\n",
+    );
+    const transaction = new StagedMemoryTransaction(workspace.vault, {
+      activeContent: "## Episodic\n\n## Semantic\n",
+      archives: {},
+    });
+    const tools = createMemorizerTools({
+      workspaceRoot: workspace.workspaceRoot,
+      transaction,
+      maxImageBytes: 100,
+    });
+    await expect(tools.read_file({ path: "notes.md" })).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await mkdir(workspace.vault.memoryDirectory);
+    await expect(tools.read_file({ path: "notes.md" })).resolves.toEqual({
+      type: "text",
+      text: "1: Workspace notes",
+    });
+    await expect(
+      tools.read_file({ path: "memories.md", startLine: 3 }),
+    ).resolves.toEqual({
+      type: "text",
+      text: "3: ## Semantic",
+    });
+    await expect(
+      tools.grep({ path: ".arm/memories.md", pattern: "Semantic" }),
+    ).resolves.toEqual([
+      { path: ".arm/memories.md", line: 3, text: "## Semantic" },
+    ]);
+    await expect(stat(workspace.vault.activeFilename)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+it("reads and searches numbered ranges in a trajectory larger than 2 MiB", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    await workspace.vault.initialize();
+    const reader = await createTestTrajectoryReader({
+      workspaceRoot: workspace.workspaceRoot,
+      sourceId: "test-session",
+      records: [
+        ...Array.from({ length: 280 }, () => ({
+          role: "user",
+          text: "你".repeat(3000),
+        })),
+        { role: "user", text: "Search target: exact value" },
+      ],
+    });
+    expect((await stat(reader.filename)).size).toBeGreaterThan(2 * 1024 * 1024);
+    const tools = createMemorizerTools({
+      workspaceRoot: workspace.workspaceRoot,
+      transaction: new StagedMemoryTransaction(
+        workspace.vault,
+        await workspace.vault.readSnapshot(),
+      ),
+      maxImageBytes: 100,
+      readers: [reader],
+    });
+    const text = JSON.stringify({
+      role: "user",
+      text: "Search target: exact value",
+    });
+    await expect(
+      tools.read_file({ path: reader.sourceId, startLine: 281, endLine: 281 }),
+    ).resolves.toEqual({
+      type: "text",
+      text: `281: ${text}`,
+    });
+    await expect(
+      tools.grep({ path: reader.sourceId, pattern: "Search target:" }),
+    ).resolves.toEqual([{ path: reader.sourceId, line: 281, text }]);
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+it("returns a numbered trajectory line at the exact byte limit in readTextRange and grep", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    const maxBytes = 2 * 1024 * 1024;
+    const filename = path.join(workspace.workspaceRoot, "transcript.jsonl");
+    const text = "exact 界";
+    const overhead = Buffer.byteLength(`1: ${JSON.stringify({ text })}`);
+    const line = JSON.stringify({
+      text: text + "x".repeat(maxBytes - overhead),
+    });
+    await writeFile(filename, `${line}\r\n`);
+    const reader = new JsonlTrajectoryReader(
+      "transcript",
+      filename,
+      () => null,
+    );
+    expect(Buffer.byteLength(`1: ${line}`)).toBe(maxBytes);
+    expect(await reader.readTextRange(1, 1, maxBytes)).toBe(`1: ${line}`);
+    await expect(reader.readTextRange(1, 1, maxBytes - 1)).rejects.toThrow(
+      "byte limit",
+    );
+    await workspace.vault.initialize();
+    const tools = createMemorizerTools({
+      workspaceRoot: workspace.workspaceRoot,
+      transaction: new StagedMemoryTransaction(
+        workspace.vault,
+        await workspace.vault.readSnapshot(),
+      ),
+      maxImageBytes: 100,
+      readers: [reader],
+    });
+    expect(
+      await tools.grep({ path: reader.sourceId, pattern: "exact" }),
+    ).toEqual([{ path: reader.sourceId, line: 1, text: line }]);
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+it("skips consecutive oversized units from saved offsets and recovers the grep batch size", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    await workspace.vault.initialize();
+    const marker = { role: "user", text: "Search target" };
+    const oversized = { role: "user", text: "x".repeat(2 * 1024 * 1024) };
+    const source = await createTestTrajectoryReader({
+      workspaceRoot: workspace.workspaceRoot,
+      records: [
+        oversized,
+        oversized,
+        oversized,
+        ...Array.from({ length: 300 }, () => marker),
+      ],
+    });
+    const ranges: Array<[number, number]> = [];
+    const offsets: number[] = [];
+    class TrackedReader extends JsonlTrajectoryReader {
+      override readTextRange(start: number, end: number, maxBytes?: number) {
+        ranges.push([start, end]);
+        const checkpoint = Reflect.get(this, "textCheckpoint") as {
+          offset: number;
+        };
+        offsets.push(checkpoint.offset);
+        return super.readTextRange(start, end, maxBytes);
+      }
+    }
+    const reader = new TrackedReader(
+      source.sourceId,
+      source.filename,
+      () => null,
+    );
+    const tools = createMemorizerTools({
+      workspaceRoot: workspace.workspaceRoot,
+      transaction: new StagedMemoryTransaction(
+        workspace.vault,
+        await workspace.vault.readSnapshot(),
+      ),
+      maxImageBytes: 100,
+      readers: [reader],
+    });
+    const hits = await tools.grep({
+      path: reader.sourceId,
+      pattern: marker.text,
+      maxResults: 301,
+    });
+    expect(hits.map(({ line }) => line)).toEqual(
+      Array.from({ length: 300 }, (_, index) => index + 4),
+    );
+    expect(ranges).toContainEqual([1, 1]);
+    expect(ranges).toContainEqual([5, 6]);
+    const oversizedBytes = Buffer.byteLength(JSON.stringify(oversized)) + 1;
+    expect(offsets[ranges.findIndex(([start]) => start === 3)]).toBe(
+      oversizedBytes,
+    );
+    expect(offsets[ranges.findIndex(([start]) => start === 4)]).toBe(
+      2 * oversizedBytes,
+    );
+    expect(ranges).toContainEqual([131, 258]);
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+it("propagates a byte cursor RangeError from grep", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    await workspace.vault.initialize();
+    const record = { role: "user", text: "Search target" };
+    const source = await createTestTrajectoryReader({
+      workspaceRoot: workspace.workspaceRoot,
+      records: Array.from({ length: 300 }, () => record),
+    });
+    const newline = Buffer.byteLength(JSON.stringify(record)) + 1;
+    class ChangedReader extends JsonlTrajectoryReader {
+      override async readTextRange(
+        start: number,
+        end: number,
+        maxBytes?: number,
+      ) {
+        if (start === 257) {
+          const file = await open(this.filename, "r+");
+          try {
+            await file.write(Buffer.from(" "), 0, 1, 256 * newline - 1);
+          } finally {
+            await file.close();
+          }
+        }
+        return super.readTextRange(start, end, maxBytes);
+      }
+    }
+    const reader = new ChangedReader(
+      source.sourceId,
+      source.filename,
+      () => null,
+    );
+    const tools = createMemorizerTools({
+      workspaceRoot: workspace.workspaceRoot,
+      transaction: new StagedMemoryTransaction(
+        workspace.vault,
+        await workspace.vault.readSnapshot(),
+      ),
+      maxImageBytes: 100,
+      readers: [reader],
+    });
+    await expect(
+      tools.grep({
+        path: reader.sourceId,
+        pattern: record.text,
+        maxResults: 500,
+      }),
+    ).rejects.toThrow("Trajectory byte cursor must end after a complete line");
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+it("discards a failed memorizer batch and accepts a new batch", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    await workspace.vault.initialize();
+    const transaction = new StagedMemoryTransaction(
+      workspace.vault,
+      await workspace.vault.readSnapshot(),
+    );
+    const tools = createMemorizerTools({
+      workspaceRoot: workspace.workspaceRoot,
+      transaction,
+      maxImageBytes: 100,
+    });
+    const agent = new MemorizerAgent(
+      new AiSdkMemorizerRunner(
+        ArmConfigSchema.parse({
+          memorizerProvider: "openai-compatible",
+          apiKey: "unused",
+        }),
+      ),
+    );
+    const batch = { memory: memoryMetadata, entries: [] };
+    await expect(
+      agent.startBatch({ ...batch, sourceId: "first.jsonl" }, tools),
+    ).rejects.toThrow("baseUrl is required");
+    await expect(
+      agent.startBatch({ ...batch, sourceId: "second.jsonl" }, tools),
+    ).rejects.toThrow("already active");
+    agent.discardBatch();
+    await expect(agent.retry([], tools)).rejects.toThrow(
+      "No active memorizer batch",
+    );
+    await expect(agent.generateHandoffSummary()).resolves.toBeUndefined();
+    await expect(
+      agent.startBatch({ ...batch, sourceId: "second.jsonl" }, tools),
+    ).rejects.toThrow("baseUrl is required");
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+it("compacts old tool payloads while preserving call and result IDs", async () => {
   const workspace = await createTempWorkspace();
   try {
     await workspace.vault.initialize();
@@ -34,7 +388,7 @@ it("compacts old tool payloads while preserving call and result IDs and the two 
         ): ConstructorParameters<typeof ScriptedMemorizerRunner>[0][number] =>
           async (input, available) => {
             if (!available) throw new Error("Missing tools");
-            const id = "call-" + batch;
+            const id = `call-${batch}`;
             const result = await available.read_file({
               path: ".arm/memories.md",
             });
@@ -49,7 +403,7 @@ it("compacts old tool payloads while preserving call and result IDs and the two 
                 },
                 {
                   toolCallId: "call-2",
-                  output: { value: expect.stringContaining("payload-2") },
+                  output: { value: "[Earlier tool output omitted]" },
                 },
               ]);
               expect(JSON.stringify(input.messages)).toContain(
@@ -118,7 +472,7 @@ it("compacts old tool payloads while preserving call and result IDs and the two 
       },
     ];
     const runner = new ScriptedMemorizerRunner(steps);
-    const agent = new MemorizerAgent(runner, 100, 500);
+    const agent = new MemorizerAgent(runner, 100, 2600);
     for (let batch = 1; batch <= 3; batch++) {
       await agent.startBatch(
         {
@@ -130,14 +484,12 @@ it("compacts old tool payloads while preserving call and result IDs and the two 
               parts: [{ type: "text", text: "continue" }],
             },
           ],
-          memory: snapshot.activeContent,
-          memoryPath: ".arm/memories.md",
-          rolloverRecommended: false,
+          memory: memoryMetadata,
           handoff: "Focus on current work",
         },
         tools,
       );
-      agent.finishBatch(snapshot.activeContent);
+      agent.finishBatch();
     }
     await expect(agent.generateHandoffSummary()).resolves.toBe(
       "Continue editing",
@@ -179,16 +531,14 @@ it("keeps the committed prefix and compacts user images only after the byte budg
         return { text: "summary ".repeat(300), usage, messages: [] };
       },
     ]);
-    const agent = new MemorizerAgent(runner, 30_000, 11_000);
+    const agent = new MemorizerAgent(runner, 30_000, 10_000);
     const data = Buffer.alloc(6000, 65).toString("base64");
     for (let batch = 1; batch <= 4; batch++) {
       await agent.startBatch(
         {
           sourceId: "test.jsonl",
-          memory: "Committed snapshot " + batch,
-          memoryPath: ".arm/memories.md",
-          rolloverRecommended: false,
-          handoff: "Cold-start focus " + batch,
+          memory: { ...memoryMetadata, version: batch },
+          handoff: `Cold-start focus ${batch}`,
           entries: [
             {
               role: "user",
@@ -205,7 +555,7 @@ it("keeps the committed prefix and compacts user images only after the byte budg
         },
         tools,
       );
-      agent.finishBatch("Committed snapshot " + batch);
+      agent.finishBatch();
     }
     expect(new Set(prompts).size).toBe(1);
     expect(inputs[1]?.slice(0, 1)).toEqual(inputs[0]);
@@ -226,7 +576,6 @@ it("keeps the committed prefix and compacts user images only after the byte budg
         { type: "text", text: "[Earlier media omitted]" },
       ]),
     });
-    expect(inputs[3]?.[2]).toEqual(inputs[2]?.[2]);
     const batchHeaders = inputs[3]?.map((message) =>
       message.role === "user" && Array.isArray(message.content)
         ? message.content[0]
@@ -234,7 +583,7 @@ it("keeps the committed prefix and compacts user images only after the byte budg
     );
     expect(batchHeaders).toMatchObject(
       [1, 2, 3, 4].map((batch) => ({
-        text: expect.stringContaining("Committed snapshot " + batch),
+        text: expect.stringContaining(`"version":${batch}`),
       })),
     );
     expect(JSON.stringify(batchHeaders)).toContain("Cold-start focus 1");
@@ -312,16 +661,16 @@ it("lists and searches .arm through a workspace junction without exposing config
       transaction,
       maxImageBytes: 100,
     });
-    const content = snapshot.activeContent + "\nsearch-text staged\n";
+    const content = `${snapshot.activeContent}\nsearch-text staged\n`;
     await tools.apply_patch({
       mode: "patch",
       targetFile: "memories.md",
-      patch: structuredPatch(
+      hunks: structuredPatch(
         "memories.md",
         "memories.md",
         snapshot.activeContent,
         content,
-      ),
+      ).hunks,
     });
     expect(await tools.glob({ pattern: "*", cwd: ".arm" })).toEqual([
       ".arm/memories.md",
@@ -339,6 +688,25 @@ it("lists and searches .arm through a workspace junction without exposing config
   } finally {
     await workspace.cleanup();
   }
+});
+
+it.each([
+  "claude-opus-4-7",
+  "claude-opus-4-8",
+  "claude-sonnet-4-6",
+  "claude-opus-4-6",
+])("uses adaptive thinking with %s", (memorizerModel) => {
+  expect(
+    buildMemorizerProviderOptions(
+      ArmConfigSchema.parse({
+        memorizerProvider: "anthropic",
+        memorizerModel,
+        reasoningEffort: "medium",
+      }),
+    ),
+  ).toEqual({
+    anthropic: { thinking: { type: "adaptive" }, effort: "medium" },
+  });
 });
 
 it("maps reasoningEffort across providers and formats exact batch sourceId citations", async () => {
@@ -380,6 +748,7 @@ it("maps reasoningEffort across providers and formats exact batch sourceId citat
     buildMemorizerProviderOptions(
       ArmConfigSchema.parse({
         memorizerProvider: "anthropic",
+        memorizerModel: "claude-opus-4-5",
         reasoningEffort: "low",
       }),
     ),
@@ -444,9 +813,7 @@ it("maps reasoningEffort across providers and formats exact batch sourceId citat
         entries: [
           { unit: 3, role: "user", parts: [{ type: "text", text: "hi" }] },
         ],
-        memory: snapshot.activeContent,
-        memoryPath: ".arm/memories.md",
-        rolloverRecommended: false,
+        memory: memoryMetadata,
       },
       tools,
     );

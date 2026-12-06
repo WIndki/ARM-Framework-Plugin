@@ -1,22 +1,29 @@
 import { ArrowRight, GitCommitHorizontal } from "lucide-react";
 import { useState } from "react";
-import type { AnchorHandler } from "@/app/components/arm/MarkdownPreview";
-import { MarkdownPreview } from "@/app/components/arm/MarkdownPreview";
-import { Badge, SemanticStatusBadge } from "@/app/components/ui/Badge";
-import { Button } from "@/app/components/ui/Button";
-import { Card, CardBody, CardHeader } from "@/app/components/ui/Card";
-import { EmptyState } from "@/app/components/ui/EmptyState";
-import { SearchInput } from "@/app/components/ui/SearchInput";
-import { Tabs } from "@/app/components/ui/Tabs";
-import { useI18n } from "@/app/lib/i18n";
-import type { ChangelogEntry, SemanticStatus } from "@/app/lib/types";
-import { semanticStatuses } from "@/app/lib/types";
+import {
+  type ChangelogEntry,
+  type SemanticStatus,
+  semanticStatuses,
+  type WorkspaceScope,
+} from "@/contracts";
+import { MarkdownPreview } from "../components/arm/MarkdownPreview";
+import { SemanticStatusBadge } from "../components/arm/StatusBadges";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { Card, CardBody, CardHeader } from "../components/ui/Card";
+import { EmptyState } from "../components/ui/EmptyState";
+import { SearchInput } from "../components/ui/SearchInput";
+import { Tabs } from "../components/ui/Tabs";
+import { useI18n } from "../lib/i18n";
+import type { AnchorHandler } from "../lib/ui-types";
 
 export function EvolutionPage({
   entries,
+  scope,
   onAnchor,
 }: {
   entries: readonly ChangelogEntry[];
+  scope: WorkspaceScope;
   onAnchor: AnchorHandler;
 }) {
   const { t } = useI18n();
@@ -31,7 +38,7 @@ export function EvolutionPage({
         (change) =>
           (status === "all" || change.status === status) &&
           (!needle ||
-            [change.text, "^" + change.id, "v" + version].some((value) =>
+            [change.text, `^${change.id}`, `v${version}`].some((value) =>
               value.toLowerCase().includes(needle),
             )),
       ),
@@ -62,7 +69,7 @@ export function EvolutionPage({
               <Card>
                 <CardHeader
                   icon={GitCommitHorizontal}
-                  title={"v" + version}
+                  title={`v${version}`}
                   action={
                     <Badge>
                       {t("changes")} · {changes.length}
@@ -100,7 +107,11 @@ export function EvolutionPage({
                             )}
                             <SemanticStatusBadge status={change.status} />
                           </div>
-                          <MarkdownPreview text={change.text} />
+                          <MarkdownPreview
+                            scope={scope}
+                            text={change.text}
+                            onAnchor={onAnchor}
+                          />
                         </li>
                       ))}
                     </ul>

@@ -5,9 +5,12 @@ import {
   type StructuredPatch,
   type StructuredPatchHunk,
 } from "diff";
-import matter from "gray-matter";
 import { z } from "zod";
-import { parseMemoryDocument } from "./memory-document";
+import { stringifyFrontmatter } from "@/fs/yaml-utils";
+import {
+  archiveFilenamePattern,
+  localizeActiveMemoryLinks,
+} from "./memory-document";
 import type { MemorySnapshot, ObsidianVault } from "./obsidian-vault";
 
 const hunkSchema = z.strictObject({
@@ -16,49 +19,38 @@ const hunkSchema = z.strictObject({
   newStart: z.int().nonnegative(),
   newLines: z.int().nonnegative(),
   lines: z
-    .array(z.string())
+    .array(z.string().regex(/^[ +-]/u))
     .describe(
       "Diff lines starting with ' ' (unchanged context), '-' (removed), or '+' (added).",
     ),
 });
 
-const patchInputSchema = z.strictObject({
-  targetFile: z
-    .string()
-    .min(1)
-    .describe("Active memory file to edit; pass 'memories.md'."),
-  mode: z.literal("patch"),
-  unifiedDiff: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      "Standard unified diff string (with @@ hunk headers) modifying localized lines of memories.md.",
-    ),
-  patch: z
-    .strictObject({
-      oldFileName: z.string(),
-      newFileName: z.string(),
-      oldHeader: z.string().optional(),
-      newHeader: z.string().optional(),
-      hunks: z.array(hunkSchema).min(1),
-    })
-    .optional()
-    .describe(
-      "Structured unified diff patch; keep oldHeader/newHeader empty and place diff lines in hunks[].",
-    ),
-  hunks: z
-    .array(hunkSchema)
-    .min(1)
-    .optional()
-    .describe("Localized unified diff hunks to apply to memories.md."),
-});
+const targetFileSchema = z.string().min(1).optional();
+const patchInputSchema = z
+  .strictObject({
+    targetFile: targetFileSchema,
+    mode: z.literal("patch"),
+    unifiedDiff: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Standard unified diff with @@ hunk headers and localized changes.",
+      ),
+    hunks: z
+      .array(hunkSchema)
+      .min(1)
+      .optional()
+      .describe("Localized unified diff hunks to apply to memories.md."),
+  })
+  .refine(
+    ({ unifiedDiff, hunks }) =>
+      (unifiedDiff === undefined) !== (hunks === undefined),
+    "Provide exactly one of unifiedDiff or hunks",
+  );
 
 const rolloverInputSchema = z.strictObject({
-  targetFile: z
-    .string()
-    .min(1)
-    .describe("Active memory file to roll over; pass 'memories.md'."),
+  targetFile: targetFileSchema,
   mode: z.literal("rollover"),
   rollover: z.strictObject({
     archiveIndex: z.string().trim().min(1),
@@ -126,8 +118,13 @@ export class StagedMemoryTransaction {
     return this.staged.activeContent;
   }
 
-  async applyPatch(input: StagedMemoryOperation): Promise<MemorySnapshot> {
-    const rawTarget = z.string().min(1).parse(input.targetFile);
+  get createdArchive(): MemorySnapshot["createdArchive"] {
+    return this.staged.createdArchive;
+  }
+
+  applyPatch(raw: StagedMemoryOperation): MemorySnapshot {
+    const input = StagedMemoryOperationSchema.parse(raw);
+    const rawTarget = input.targetFile ?? "memories.md";
     const normalized = rawTarget.replaceAll("\\", "/");
     const activeRel = path
       .relative(this.vault.workspaceRoot, this.vault.activeFilename)
@@ -140,7 +137,7 @@ export class StagedMemoryTransaction {
       const archiveCandidate = target.startsWith(`${memoryDirRel}/`)
         ? target.slice(memoryDirRel.length + 1)
         : target;
-      const isArchive = /^memories_\d+\.md$/u.test(archiveCandidate);
+      const isArchive = archiveFilenamePattern.test(archiveCandidate);
       if (
         isArchive &&
         (archiveCandidate in this.staged.archives ||
@@ -155,35 +152,19 @@ export class StagedMemoryTransaction {
         `Only memories.md (or ${activeRel}) can be edited in a staged transaction`,
       );
     }
-    const normalizedInput = { ...input, targetFile: "memories.md" };
-    if (normalizedInput.mode === "rollover") {
-      return this.rolloverArchive(rolloverInputSchema.parse(normalizedInput));
+    if (input.mode === "rollover") {
+      return this.rolloverArchive(input);
     }
-    this.applyLocalPatch(patchInputSchema.parse(normalizedInput));
+    this.applyLocalPatch(input);
     return this.snapshot;
   }
 
   private applyLocalPatch(input: z.infer<typeof patchInputSchema>): void {
-    if (
-      input.patch === undefined &&
-      input.hunks === undefined &&
-      input.unifiedDiff === undefined
-    ) {
-      throw new TypeError(
-        "A unified diff or at least one diff hunk is required",
-      );
-    }
     let patch: StructuredPatch;
-    if (input.patch !== undefined) {
+    if (input.hunks !== undefined) {
       patch = normalizeStructuredPatch({
-        ...input.patch,
-        oldHeader: input.patch.oldHeader ?? "",
-        newHeader: input.patch.newHeader ?? "",
-      });
-    } else if (input.hunks !== undefined) {
-      patch = normalizeStructuredPatch({
-        oldFileName: input.targetFile,
-        newFileName: input.targetFile,
+        oldFileName: "memories.md",
+        newFileName: "memories.md",
         oldHeader: "",
         newHeader: "",
         hunks: input.hunks,
@@ -211,39 +192,44 @@ export class StagedMemoryTransaction {
     };
   }
 
-  private async rolloverArchive(
+  private rolloverArchive(
     input: z.infer<typeof rolloverInputSchema>,
-  ): Promise<MemorySnapshot> {
+  ): MemorySnapshot {
     if (this.staged.createdArchive)
       throw new Error("A transaction can create only one archive");
     if (this.staged.activeContent !== this.committed.activeContent)
       throw new Error(
-        "Revert staged hunks before rolling over committed memory",
+        "Cannot roll over after staging patch hunks on memories.md in the same batch",
       );
-    const current = parseMemoryDocument(this.committed.activeContent);
+    const current = this.vault.parse(
+      this.committed.activeContent,
+      "memories.md",
+    );
     const stats = this.vault.scanArchivesForSnapshot(this.committed);
     const filename = stats.nextArchiveFilename;
     if (filename in this.staged.archives)
-      throw new Error("Archive already exists: " + filename);
+      throw new Error(`Archive already exists: ${filename}`);
     const archivedFrontmatter = { ...current.frontmatter, status: "archived" };
-    const archiveContent = matter.stringify(
-      current.markdown,
+    const archiveContent = stringifyFrontmatter(
+      localizeActiveMemoryLinks(current.markdown),
       archivedFrontmatter,
     );
     const nextFrontmatter = {
       ...current.frontmatter,
       version: Number(current.frontmatter.version),
       status: "active",
-      prev: "[[" + filename.replace(/\.md$/u, "") + "]]",
+      prev: `[[${filename.replace(/\.md$/u, "")}]]`,
     };
-    const activeEntries = current.semantics
-      .filter((entry) => entry.status === "active")
-      .map((entry) =>
-        entry.text.replace(
-          /\[\[#\^(e\d+)\]\]/gu,
-          "[[" + filename.replace(/\.md$/u, "") + "#^$1]]",
-        ),
-      );
+    const activeSemantics = current.semantics.filter(
+      (entry) => entry.status === "active",
+    );
+    const activeIds = new Set(activeSemantics.map(({ id }) => id));
+    const archiveStem = filename.replace(/\.md$/u, "");
+    const activeEntries = activeSemantics.map((entry) =>
+      localizeActiveMemoryLinks(entry.text, (id) =>
+        activeIds.has(id) ? "" : archiveStem,
+      ),
+    );
     const body = [
       "## Archive Index",
       "",
@@ -259,7 +245,7 @@ export class StagedMemoryTransaction {
       .join("\n")
       .replace(/\n+$/u, "\n");
     this.staged = {
-      activeContent: matter.stringify(body, nextFrontmatter),
+      activeContent: stringifyFrontmatter(body, nextFrontmatter),
       archives: { ...this.staged.archives },
       createdArchive: { filename, content: archiveContent },
     };

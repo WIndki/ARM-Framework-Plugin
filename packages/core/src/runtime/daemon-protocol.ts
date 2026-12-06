@@ -1,9 +1,10 @@
+import path from "node:path";
 import { z } from "zod";
-import { WorkspaceSchedulerStateSchema } from "@/types/domain";
-import { RuntimeDiagnosticsSchema, TelemetryRecordSchema } from "./telemetry";
+import { readOptionalText } from "@/fs/fs-utils";
+import { SessionIdSchema, WorkspaceRequestSchema } from "@/types/request";
+import { TelemetryRecordSchema } from "./telemetry-schema";
 
 const name = z.string().trim().min(1);
-const session = z.string().regex(/^[A-Za-z0-9_-]+$/u);
 export const DaemonInfoSchema = z.strictObject({
   pid: z.int().positive(),
   port: z.int().min(1).max(65535),
@@ -11,22 +12,15 @@ export const DaemonInfoSchema = z.strictObject({
   startedAt: z.iso.datetime(),
   protocolVersion: z.literal(1),
 });
-export const WorkspaceRequestSchema = z.strictObject({
-  workspaceRoot: name,
-  sessionId: session.optional(),
-});
 export const PullDeltaRequestSchema = WorkspaceRequestSchema.extend({
   host: name.regex(/^[^:]+$/u),
-  sessionId: session,
+  sessionId: SessionIdSchema,
 });
 export const NotifyTrajectoryRequestSchema = WorkspaceRequestSchema.extend({
   sourceId: name,
   filename: name,
   host: name.regex(/^[^:]+$/u).optional(),
   readerOptions: z.record(z.string(), z.string()).optional(),
-});
-export const DrainRequestSchema = WorkspaceRequestSchema.extend({
-  timeoutMs: z.int().positive().max(2_147_483_647).optional(),
 });
 export const HealthResponseSchema = z.strictObject({
   pid: z.int().positive(),
@@ -39,16 +33,44 @@ export const AckResponseSchema = z.strictObject({ ok: z.literal(true) });
 export const TelemetryResponseSchema = z.strictObject({
   records: z.array(TelemetryRecordSchema),
 });
-export const RuntimeStatusSchema = WorkspaceSchedulerStateSchema.safeExtend({
-  enabled: z.boolean(),
-  busy: z.boolean(),
-  diagnostics: RuntimeDiagnosticsSchema,
-});
-export type RuntimeStatus = z.infer<typeof RuntimeStatusSchema>;
+export { type RuntimeStatus, RuntimeStatusSchema } from "@/contracts";
+export {
+  type DrainRequest,
+  DrainRequestSchema,
+  type WorkspaceRequest,
+  WorkspaceRequestSchema,
+} from "@/types/request";
 export type DaemonInfo = z.infer<typeof DaemonInfoSchema>;
-export type WorkspaceRequest = z.infer<typeof WorkspaceRequestSchema>;
 export type PullDeltaRequest = z.infer<typeof PullDeltaRequestSchema>;
 export type NotifyTrajectoryRequest = z.infer<
   typeof NotifyTrajectoryRequestSchema
 >;
-export type DrainRequest = z.infer<typeof DrainRequestSchema>;
+
+export async function readDaemonInfo(
+  stateRoot: string,
+  allowIncomplete = false,
+): Promise<DaemonInfo | undefined> {
+  const raw = await readOptionalText(path.join(stateRoot, "daemon.json"));
+  if (raw === undefined) return undefined;
+  try {
+    return DaemonInfoSchema.parse(JSON.parse(raw));
+  } catch (cause) {
+    if (
+      allowIncomplete &&
+      (cause instanceof SyntaxError || cause instanceof z.ZodError)
+    )
+      return undefined;
+    throw cause;
+  }
+}
+
+export function daemonUrl(info: DaemonInfo, route: string): string {
+  return `http://127.0.0.1:${info.port}${route}`;
+}
+
+export function daemonHeaders(info: DaemonInfo) {
+  return {
+    authorization: `Bearer ${info.token}`,
+    "content-type": "application/json",
+  };
+}

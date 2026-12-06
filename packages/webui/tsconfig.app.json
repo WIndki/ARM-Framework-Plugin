@@ -5,9 +5,7 @@
     "jsx": "react-jsx",
     "noEmit": true,
     "paths": {
-      "@/*": ["./src/*"],
-      "@/app/*": ["./app/*"],
-      "@app/*": ["./app/*"]
+      "@/*": ["./src/*"]
     }
   },
   "include": ["app/**/*.ts", "app/**/*.tsx"]

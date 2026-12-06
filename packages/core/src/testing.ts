@@ -1,6 +1,5 @@
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type {
   MemorizerRunInput,
@@ -26,10 +25,7 @@ export async function createTempWorkspace(
     readonly sessionId?: string;
   } = {},
 ): Promise<TempWorkspace> {
-  const temporaryRoot = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    "../../../.tmp",
-  );
+  const temporaryRoot = path.resolve(import.meta.dirname, "../../../.tmp");
   await mkdir(temporaryRoot, { recursive: true });
   const workspaceRoot = await mkdtemp(path.join(temporaryRoot, "arm-core-"));
   let vault: ObsidianVault;
@@ -124,15 +120,10 @@ export async function appendTrajectory(
   await appendFile(filename, content, "utf8");
 }
 
-export type MemorizerTestStep = (
-  input: MemorizerRunInput,
-  tools: MemorizerTools | undefined,
-) => Promise<MemorizerRunResult>;
-
 export class ScriptedMemorizerRunner implements MemorizerRunner {
   private next = 0;
 
-  constructor(private readonly steps: readonly MemorizerTestStep[]) {}
+  constructor(private readonly steps: readonly MemorizerRunner["runBatch"][]) {}
 
   get calls(): number {
     return this.next;

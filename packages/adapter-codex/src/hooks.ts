@@ -1,7 +1,12 @@
-import type { ArmDaemonClient, HookRegistryLike } from "@windki/arm-core";
-import { NotifyTrajectoryRequestSchema } from "@windki/arm-core";
+import {
+  type ArmDaemonClient,
+  hookDeltaOutput,
+  type NotifyTrajectoryRequest,
+  SessionIdSchema,
+  TimeoutMsSchema,
+} from "@windki/arm-core/daemon-client";
 import { z } from "zod";
-import { CodexRolloutResolver } from "./reader";
+import { CodexRolloutResolver } from "./rollout-resolver";
 
 export const CodexHookActionSchema = z.enum([
   "pull",
@@ -11,23 +16,24 @@ export const CodexHookActionSchema = z.enum([
   "Stop",
   "SessionEnd",
 ]);
-export type CodexHookAction = z.infer<typeof CodexHookActionSchema>;
+type CodexHookAction = z.infer<typeof CodexHookActionSchema>;
+const DEFAULT_DRAIN_TIMEOUT_MS = 2000;
 
 export const CodexHookInputSchema = z.object({
-  workspaceRoot: z.string().min(1).optional(),
-  cwd: z.string().min(1).optional(),
-  session_id: z.string().min(1).optional(),
-  sessionId: z.string().min(1).optional(),
-  "thread-id": z.string().min(1).optional(),
-  transcript_path: z.string().min(1).nullish(),
-  filename: z.string().min(1).nullish(),
-  sourceId: z.string().min(1).optional(),
-  timeoutMs: z.number().int().positive().optional(),
+  workspaceRoot: z.string().trim().min(1).optional(),
+  cwd: z.string().trim().min(1).optional(),
+  session_id: SessionIdSchema.optional(),
+  sessionId: SessionIdSchema.optional(),
+  "thread-id": SessionIdSchema.optional(),
+  transcript_path: z.string().trim().nullish(),
+  filename: z.string().trim().nullish(),
+  sourceId: z.string().trim().min(1).optional(),
+  timeoutMs: TimeoutMsSchema.optional(),
 });
 
-export type CodexHookInput = z.infer<typeof CodexHookInputSchema>;
+type CodexHookInput = z.infer<typeof CodexHookInputSchema>;
 
-export function resolveCodexScope(value: CodexHookInput) {
+function resolveCodexScope(value: CodexHookInput) {
   const workspaceRoot = value.workspaceRoot ?? value.cwd;
   const sessionId = value["thread-id"] ?? value.session_id ?? value.sessionId;
   if (!workspaceRoot || !sessionId)
@@ -38,70 +44,41 @@ export function resolveCodexScope(value: CodexHookInput) {
 export async function buildCodexNotifyPayload(value: CodexHookInput) {
   const { workspaceRoot, sessionId } = resolveCodexScope(value);
   const filename =
-    value.filename ??
-    value.transcript_path ??
+    value.filename ||
+    value.transcript_path ||
     (await new CodexRolloutResolver().resolve(sessionId));
   const sourceId = value.sourceId ?? sessionId;
-  return NotifyTrajectoryRequestSchema.parse({
+  return {
     workspaceRoot,
+    sessionId,
     filename,
     sourceId,
     host: "codex",
-    readerOptions: { sessionId },
-  });
+  } satisfies NotifyTrajectoryRequest;
 }
 
 export async function executeCodexHook(
   rawAction: CodexHookAction,
   value: CodexHookInput,
   client: ArmDaemonClient,
-  defaultDrainTimeoutMs?: number,
-): Promise<Record<string, unknown>> {
-  const action =
-    rawAction === "UserPromptSubmit"
-      ? "pull"
-      : rawAction === "Stop"
-        ? "notify"
-        : rawAction === "SessionEnd"
-          ? "drain"
-          : rawAction;
+) {
+  if (rawAction === "notify" || rawAction === "Stop") {
+    await client.notifyTrajectory(await buildCodexNotifyPayload(value));
+    return { ok: true } as const;
+  }
   const { workspaceRoot, sessionId } = resolveCodexScope(value);
-  if (action === "pull") {
+  if (rawAction === "pull" || rawAction === "UserPromptSubmit") {
     const delta = await client.pullDelta({
       workspaceRoot,
       sessionId,
       host: "codex",
     });
-    return delta === null
-      ? {}
-      : {
-          hookSpecificOutput: {
-            hookEventName: "UserPromptSubmit",
-            additionalContext: delta,
-          },
-        };
+    return hookDeltaOutput(delta);
   }
-  if (action === "drain") {
-    const timeoutMs = value.timeoutMs ?? defaultDrainTimeoutMs;
-    await client.drain({
-      workspaceRoot,
-      sessionId,
-      ...(timeoutMs !== undefined && { timeoutMs }),
-    });
-    return { ok: true };
-  }
-  await client.notifyTrajectory(await buildCodexNotifyPayload(value));
-  return { ok: true };
-}
-
-export function registerCodexHooks(registry: HookRegistryLike): void {
-  registry.register("codex:pull", CodexHookInputSchema, (value, client) =>
-    executeCodexHook("pull", value, client),
-  );
-  registry.register("codex:notify", CodexHookInputSchema, (value, client) =>
-    executeCodexHook("notify", value, client),
-  );
-  registry.register("codex:drain", CodexHookInputSchema, (value, client) =>
-    executeCodexHook("drain", value, client),
-  );
+  await client.drain({
+    workspaceRoot,
+    sessionId,
+    timeoutMs: value.timeoutMs ?? DEFAULT_DRAIN_TIMEOUT_MS,
+  });
+  return { ok: true } as const;
 }

@@ -1,18 +1,12 @@
-import type { Readable } from "node:stream";
-import { registerClaudeHooks } from "@windki/arm-claude";
-import { registerCodexHooks } from "@windki/arm-codex";
 import {
   type ArmDaemonClient,
   DrainRequestSchema,
-  type HookRegistryLike,
   NotifyTrajectoryRequestSchema,
   PullDeltaRequestSchema,
-  readBoundedJsonInput,
 } from "@windki/arm-core";
-import { registerHermesHooks } from "@windki/arm-hermes";
 import type { z } from "zod";
 
-export class HookRegistry implements HookRegistryLike {
+export class HookRegistry {
   private readonly handlers = new Map<
     string,
     (input: unknown, client: ArmDaemonClient, host: string) => Promise<unknown>
@@ -58,9 +52,9 @@ export function createDefaultHookRegistry(): HookRegistry {
   );
   hooks.register(
     "notify",
-    NotifyTrajectoryRequestSchema,
-    async (input, client) => {
-      await client.notifyTrajectory(input);
+    NotifyTrajectoryRequestSchema.omit({ host: true }),
+    async (input, client, host) => {
+      await client.notifyTrajectory({ ...input, host });
       return { ok: true };
     },
   );
@@ -68,15 +62,5 @@ export function createDefaultHookRegistry(): HookRegistry {
     await client.drain(input);
     return { ok: true };
   });
-  registerClaudeHooks(hooks);
-  registerCodexHooks(hooks);
-  registerHermesHooks(hooks);
   return hooks;
-}
-
-export async function readHookStdin(
-  stdin: Readable,
-  timeoutMs = 5000,
-): Promise<unknown> {
-  return readBoundedJsonInput(stdin, timeoutMs);
 }

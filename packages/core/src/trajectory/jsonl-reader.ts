@@ -3,7 +3,6 @@ import { open } from "node:fs/promises";
 import { TextDecoder } from "node:util";
 import { z } from "zod";
 import {
-  type MultimodalPart,
   type NormalizedTrajectoryEntry,
   NormalizedTrajectoryEntrySchema,
   type TrajectoryRef,
@@ -17,9 +16,10 @@ export type JsonlLineNormalizer = (
 ) => Omit<NormalizedTrajectoryEntry, "unit"> | null | undefined;
 
 const cursorValue = z.int().nonnegative();
-const deltaBlock =
-  /<!-- arm:delta:start(?:\s[^>]*?)?\s*-->[\s\S]*?<!-- arm:delta:end\s*-->/g;
+const positiveInteger = z.int().positive();
 const decoder = new TextDecoder("utf-8", { fatal: true });
+
+export class TrajectoryTextLimitError extends RangeError {}
 
 export function normalizeJsonlRecord(
   text: string,
@@ -30,20 +30,10 @@ export function normalizeJsonlRecord(
   if (!trimmed.trim()) return undefined;
   const normalized = normalize(JSON.parse(trimmed), unit);
   if (!normalized) return undefined;
-  const entry = NormalizedTrajectoryEntrySchema.parse({
+  return NormalizedTrajectoryEntrySchema.parse({
     ...normalized,
     unit,
   });
-  const parts: MultimodalPart[] = [];
-  for (const part of entry.parts) {
-    if (part.type !== "text") {
-      parts.push(part);
-      continue;
-    }
-    const cleaned = part.text.replace(deltaBlock, "");
-    if (cleaned.trim()) parts.push({ ...part, text: cleaned });
-  }
-  return parts.length > 0 ? { ...entry, parts } : undefined;
 }
 
 export function validateTrajectoryUnitRef(
@@ -68,6 +58,7 @@ export function validateTrajectoryUnitRef(
 
 export class JsonlTrajectoryReader implements NativeTrajectoryReader {
   private checkpoint = { unit: 0, offset: 0 };
+  private textCheckpoint = { unit: 0, offset: 0 };
 
   constructor(
     readonly sourceId: string,
@@ -86,13 +77,14 @@ export class JsonlTrajectoryReader implements NativeTrajectoryReader {
         : { unit: afterUnit, offset: cursorValue.parse(byteOffset) };
     const entries: NormalizedTrajectoryEntry[] = [];
     const end = await this.scan(start, (line, unit) => {
-      if (unit <= afterUnit) return;
+      if (unit <= afterUnit) return true;
       const entry = normalizeJsonlRecord(
         decoder.decode(line),
         unit,
         this.normalize,
       );
       if (entry) entries.push(entry);
+      return true;
     });
     if (end.unit < afterUnit)
       throw new RangeError("Trajectory cursor exceeds complete rows");
@@ -111,9 +103,46 @@ export class JsonlTrajectoryReader implements NativeTrajectoryReader {
     );
   }
 
+  async readTextRange(
+    startUnit: number,
+    endUnit: number,
+    maxBytes = 2 * 1024 * 1024,
+  ): Promise<string> {
+    positiveInteger.parse(startUnit);
+    positiveInteger.parse(endUnit);
+    positiveInteger.parse(maxBytes);
+    if (endUnit < startUnit)
+      throw new RangeError("Invalid trajectory text range");
+
+    const lines: string[] = [];
+    let bytes = 0;
+    const start =
+      this.textCheckpoint.unit < startUnit
+        ? this.textCheckpoint
+        : { unit: 0, offset: 0 };
+    this.textCheckpoint = await this.scan(
+      start,
+      (line, unit) => {
+        const text = `${unit}: ${decoder.decode(line).replace(/\r$/u, "")}`;
+        bytes += Buffer.byteLength(text) + (lines.length > 0 ? 1 : 0);
+        if (bytes > maxBytes)
+          throw new TrajectoryTextLimitError(
+            "Trajectory text exceeds byte limit",
+          );
+        lines.push(text);
+        return unit < endUnit;
+      },
+      startUnit,
+      maxBytes,
+    );
+    return lines.join("\n");
+  }
+
   private async scan(
     start: { unit: number; offset: number },
-    onLine?: (line: Buffer, unit: number) => void,
+    onLine?: (line: Buffer, unit: number) => boolean,
+    firstUnit = 1,
+    maxLineBytes = Infinity,
   ) {
     const file = await open(this.filename, "r");
     try {
@@ -122,6 +151,10 @@ export class JsonlTrajectoryReader implements NativeTrajectoryReader {
         const checkpointWasStart = start === this.checkpoint;
         this.checkpoint = { unit: 0, offset: 0 };
         if (checkpointWasStart) start = this.checkpoint;
+      }
+      if (this.textCheckpoint.offset > size) {
+        if (start === this.textCheckpoint) start = { unit: 0, offset: 0 };
+        this.textCheckpoint = { unit: 0, offset: 0 };
       }
       const buffer = Buffer.allocUnsafe(64 * 1024);
       if (
@@ -141,7 +174,10 @@ export class JsonlTrajectoryReader implements NativeTrajectoryReader {
       let position = start.offset;
       let offset = start.offset;
       let unit = start.unit;
+      const trackText = maxLineBytes !== Infinity;
+      if (trackText && unit === firstUnit - 1) this.textCheckpoint = start;
       const fragments: Buffer[] = [];
+      let fragmentBytes = 0;
       while (position < size) {
         const { bytesRead } = await file.read(
           buffer,
@@ -160,20 +196,32 @@ export class JsonlTrajectoryReader implements NativeTrajectoryReader {
         ) {
           unit += 1;
           offset = position + newline + 1;
-          if (onLine) {
+          // 读取超限后重试或跳过时，从目标范围之前的边界继续。
+          if (trackText && unit === firstUnit - 1)
+            this.textCheckpoint = { unit, offset };
+          if (onLine && unit >= firstUnit) {
             const line = chunk.subarray(lineStart, newline);
-            onLine(
+            if (fragmentBytes + line.length > maxLineBytes)
+              throw new TrajectoryTextLimitError(
+                "Trajectory text exceeds byte limit",
+              );
+            const more = onLine(
               fragments.length === 0
                 ? line
                 : Buffer.concat([...fragments, line]),
               unit,
             );
+            if (more === false) return { unit, offset };
             fragments.length = 0;
+            fragmentBytes = 0;
           }
           lineStart = newline + 1;
         }
-        if (onLine && lineStart < bytesRead)
-          fragments.push(Buffer.from(chunk.subarray(lineStart)));
+        if (onLine && unit >= firstUnit - 1 && lineStart < bytesRead) {
+          fragmentBytes += bytesRead - lineStart;
+          if (fragmentBytes <= maxLineBytes)
+            fragments.push(Buffer.from(chunk.subarray(lineStart)));
+        }
         position += bytesRead;
       }
       // 未换行的尾部保持在游标之外，供宿主追加完整行后继续读取。

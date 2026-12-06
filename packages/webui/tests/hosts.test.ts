@@ -7,6 +7,13 @@ import { expect, it } from "vitest";
 it("inspects host registrations using only the configured home and workspace", async () => {
   const workspace = await createTempWorkspace();
   const homeDir = path.join(workspace.workspaceRoot, "home");
+  const codexHome = path.join(homeDir, "custom-codex");
+  const workspaceHooks = path.join(
+    workspace.workspaceRoot,
+    ".codex/hooks.json",
+  );
+  const previousCodexHome = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = codexHome;
   const server = new ArmWebUiServer({
     workspaceRoot: workspace.workspaceRoot,
     stateRoot: path.join(workspace.workspaceRoot, "state"),
@@ -28,7 +35,7 @@ it("inspects host registrations using only the configured home and workspace", a
     const files = new Map([
       [
         path.join(homeDir, ".dsh/profiles/desktop/package.json"),
-        JSON.stringify({ dependencies: { "@windki/arm-dsh": "0.1.1" } }),
+        JSON.stringify({ dsh: { profile: { bundles: ["@windki/arm-dsh"] } } }),
       ],
       [
         path.join(homeDir, ".codex/hooks.json"),
@@ -36,7 +43,26 @@ it("inspects host registrations using only the configured home and workspace", a
           hooks: {
             Stop: [
               {
-                hooks: [{ type: "command", command: "arm hook codex notify" }],
+                hooks: [
+                  { type: "command", command: "node unrelated/dist/hook.js" },
+                ],
+              },
+            ],
+          },
+        }),
+      ],
+      [
+        workspaceHooks,
+        JSON.stringify({
+          hooks: {
+            Stop: [
+              {
+                hooks: [
+                  {
+                    type: "command",
+                    command: "node adapter-codex/dist/hook.js notify",
+                  },
+                ],
               },
             ],
           },
@@ -60,7 +86,7 @@ it("inspects host registrations using only the configured home and workspace", a
           plugins: { entries: { "arm-memory": { enabled: true } } },
         }),
       ],
-      [path.join(homeDir, ".hermes/plugins/arm_memory_provider.py"), ""],
+      [path.join(homeDir, ".hermes/plugins/arm-memory/__init__.py"), ""],
     ]);
     for (const [filename, content] of files) {
       await mkdir(path.dirname(filename), { recursive: true });
@@ -76,7 +102,12 @@ it("inspects host registrations using only the configured home and workspace", a
           installed: true,
           installCommand: expect.stringContaining("--profile"),
         },
-        { id: "codex", detected: true, installed: true },
+        {
+          id: "codex",
+          detected: true,
+          installed: true,
+          uninstallCommand: "arm uninstall codex --scope workspace",
+        },
         {
           id: "claude",
           detected: true,
@@ -84,12 +115,63 @@ it("inspects host registrations using only the configured home and workspace", a
           uninstallCommand: "arm uninstall claude --scope workspace",
         },
         { id: "openclaw", detected: true, installed: true },
-        { id: "hermes", detected: true, installed: true },
+        {
+          id: "hermes",
+          detected: true,
+          installed: true,
+          targetPath: path.join(
+            homeDir,
+            ".hermes/plugins/arm-memory/__init__.py",
+          ),
+        },
       ],
     });
     for (const [filename, content] of files)
       expect(await readFile(filename, "utf8")).toBe(content);
+
+    await writeFile(workspaceHooks, "{}");
+    const userOnly = await fetch(url);
+    expect(await userOnly.json()).toMatchObject({
+      hosts: expect.arrayContaining([
+        {
+          id: "codex",
+          detected: true,
+          installed: false,
+          name: "Codex",
+          targetPath: path.join(homeDir, ".codex/hooks.json"),
+          installCommand: "arm install codex",
+          uninstallCommand: "arm uninstall codex",
+        },
+      ]),
+    });
+    await writeFile(
+      path.join(homeDir, ".openclaw/openclaw.json"),
+      JSON.stringify({
+        plugins: {
+          load: { paths: ["/projects/arm-openclaw/unrelated-plugin"] },
+        },
+      }),
+    );
+    await writeFile(workspaceHooks, "{");
+    const malformed = await fetch(url);
+    expect(malformed.status).toBe(200);
+    expect(await malformed.json()).toMatchObject({
+      hosts: [
+        { id: "dsh", installed: true },
+        {
+          id: "codex",
+          installed: false,
+          targetPath: workspaceHooks,
+          note: expect.stringContaining("Invalid host configuration"),
+        },
+        { id: "claude", installed: true },
+        { id: "openclaw", detected: true, installed: false },
+        { id: "hermes", installed: true },
+      ],
+    });
   } finally {
+    if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previousCodexHome;
     await server.close();
     await workspace.cleanup();
   }

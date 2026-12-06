@@ -4,6 +4,22 @@ const unit = z.int().positive();
 const version = z.int().nonnegative();
 const nonempty = z.string().min(1);
 
+type UnknownRecord = Record<string, unknown>;
+
+export function asRecord(value: unknown): UnknownRecord | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as UnknownRecord)
+    : undefined;
+}
+
+export const TokenUsageSchema = z.strictObject({
+  input: version,
+  output: version,
+  cachedInput: version,
+  reasoning: version,
+});
+export type TokenUsage = z.infer<typeof TokenUsageSchema>;
+
 export const SemanticStatusSchema = z.enum([
   "active",
   "superseded",
@@ -67,23 +83,17 @@ export type NormalizedTrajectoryEntry = z.infer<
 export const TrajectoryCursorSchema = z
   .strictObject({
     completedUnit: version,
-    inflightUnit: version,
     scheduledUnit: version,
     byteOffset: version.optional(),
   })
-  .refine(
-    (cursor) =>
-      cursor.completedUnit <= cursor.inflightUnit &&
-      cursor.inflightUnit <= cursor.scheduledUnit,
-  );
+  .refine((cursor) => cursor.completedUnit <= cursor.scheduledUnit);
 export type TrajectoryCursor = z.infer<typeof TrajectoryCursorSchema>;
 
-export const HandoffSummarySchema = z.strictObject({
+const HandoffSummarySchema = z.strictObject({
   text: z.string().max(1500),
   updatedAt: z.iso.datetime(),
   version,
 });
-export type HandoffSummary = z.infer<typeof HandoffSummarySchema>;
 
 export const WorkspaceSchedulerStateSchema = z
   .strictObject({
@@ -112,6 +122,7 @@ export type SemanticChange = z.infer<typeof SemanticChangeSchema>;
 
 export const VerificationErrorCodeSchema = z.enum([
   "INVALID_FRONTMATTER",
+  "UNINITIALIZED_WORKSPACE",
   "ARCHIVE_IMMUTABLE",
   "EPISODIC_MUTATION_FORBIDDEN",
   "SEMANTIC_DELETION_FORBIDDEN",

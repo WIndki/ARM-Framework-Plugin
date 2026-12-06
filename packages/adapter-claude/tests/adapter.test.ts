@@ -3,16 +3,20 @@ import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { ArmDaemonClient, JsonlTrajectoryReader } from "@windki/arm-core";
+import {
+  ArmDaemonClient,
+  JsonlTrajectoryReader,
+  normalizeStandardMessageRecord,
+  readWorkspaceTelemetry,
+  stripArmDeltaBlocks,
+} from "@windki/arm-core";
 import { createTempWorkspace } from "@windki/arm-core/testing";
 import { expect, it } from "vitest";
 import { normalizeClaudePath } from "@/hooks";
-import { ClaudeJsonlNormalizer } from "@/normalizer";
 
 it("normalizes Claude text, image, tools, echo-loop JSONL, and MSYS paths", async () => {
   expect(
-    ClaudeJsonlNormalizer(
+    normalizeStandardMessageRecord(
       {
         message: {
           role: "assistant",
@@ -23,10 +27,12 @@ it("normalizes Claude text, image, tools, echo-loop JSONL, and MSYS paths", asyn
     ),
   ).toEqual({ role: "assistant", parts: [{ type: "text", text: "hello" }] });
   expect(normalizeClaudePath("/d/work/memories.jsonl")).toBe(
-    "D:\\work\\memories.jsonl",
+    process.platform === "win32"
+      ? "D:\\work\\memories.jsonl"
+      : "/d/work/memories.jsonl",
   );
   expect(
-    ClaudeJsonlNormalizer(
+    normalizeStandardMessageRecord(
       {
         role: "user",
         content: [
@@ -67,11 +73,11 @@ it("normalizes Claude text, image, tools, echo-loop JSONL, and MSYS paths", asyn
     const reader = new JsonlTrajectoryReader(
       "claude",
       filename,
-      ClaudeJsonlNormalizer,
+      normalizeStandardMessageRecord,
     );
     const result = await reader.readSince(0);
     expect(result.entries).toHaveLength(2);
-    expect(result.entries[1]?.parts).toEqual([
+    expect(result.entries.flatMap(stripArmDeltaBlocks)[1]?.parts).toEqual([
       { type: "text", text: "before  after" },
     ]);
   } finally {
@@ -83,12 +89,14 @@ it("runs the built hooks as real child processes against ArmDaemon", async () =>
   const workspace = await createTempWorkspace();
   const stateRoot = path.join(workspace.workspaceRoot, "global-state");
   const transcriptPath = path.join(workspace.workspaceRoot, "transcript.jsonl");
-  const hook = fileURLToPath(new URL("../dist/hook.js", import.meta.url));
-  const cli = fileURLToPath(new URL("../../cli/dist/bin.js", import.meta.url));
+  const hook = path.resolve(import.meta.dirname, "../dist/hook.js");
+  const cli = path.resolve(import.meta.dirname, "../../cli/dist/bin.js");
   const configPath = path.join(workspace.workspaceRoot, ".arm", "config.json");
   const client = new ArmDaemonClient({ stateRoot, entrypoint: cli });
   await mkdir(path.dirname(configPath), { recursive: true });
-  await writeFile(configPath, JSON.stringify({ enabled: false }));
+  const subdirectory = path.join(workspace.workspaceRoot, "nested");
+  await mkdir(subdirectory);
+  await writeFile(configPath, JSON.stringify({ enabled: true }));
   await writeFile(
     transcriptPath,
     `${JSON.stringify({ type: "file-history-snapshot" })}\n`,
@@ -100,7 +108,11 @@ it("runs the built hooks as real child processes against ArmDaemon", async () =>
       env: {
         ...process.env,
         ARM_STATE_DIR: stateRoot,
-        ARM_CLI_ENTRYPOINT: cli,
+        CLAUDE_PROJECT_DIR: ` ${workspace.workspaceRoot} `,
+        ARM_CLI_ENTRYPOINT:
+          event === "UserPromptSubmit"
+            ? cli
+            : path.join(workspace.workspaceRoot, "missing-bin.js"),
       },
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -111,8 +123,8 @@ it("runs the built hooks as real child processes against ArmDaemon", async () =>
     child.stdin.end(
       JSON.stringify({
         session_id: "claude-session",
-        transcript_path: transcriptPath,
-        cwd: workspace.workspaceRoot,
+        transcript_path: event === "PostToolUse" ? transcriptPath : "",
+        cwd: subdirectory,
         hook_event_name: event,
       }),
     );
@@ -124,14 +136,20 @@ it("runs the built hooks as real child processes against ArmDaemon", async () =>
     expect(await run("UserPromptSubmit")).toBe("");
     expect(await run("PostToolUse")).toBe("");
     expect(await run("SessionEnd")).toBe("");
+    expect(
+      await readWorkspaceTelemetry({ workspaceRoot: workspace.workspaceRoot }),
+    ).toEqual(
+      expect.arrayContaining([expect.objectContaining({ event: "pull" })]),
+    );
     expect(await client.status()).toMatchObject({ pid: expect.any(Number) });
-    const pluginManifest = fileURLToPath(
-      new URL("../.claude-plugin/plugin.json", import.meta.url),
+    const pluginManifest = path.resolve(
+      import.meta.dirname,
+      "../.claude-plugin/plugin.json",
     );
     expect(await readFile(pluginManifest, "utf8")).not.toContain("mcp");
-    expect(
-      existsSync(fileURLToPath(new URL("../.mcp.json", import.meta.url))),
-    ).toBe(false);
+    expect(existsSync(path.resolve(import.meta.dirname, "../.mcp.json"))).toBe(
+      false,
+    );
   } finally {
     await new Promise((resolve) => setTimeout(resolve, 250));
     await client.stop();

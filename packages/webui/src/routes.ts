@@ -1,72 +1,65 @@
 import { access, readFile, realpath } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import {
-  type ArmConfig,
   type ArmConfigOverrides,
   ArmConfigOverridesSchema,
   ArmConfigSchema,
   ArmDaemonClient,
-  ArmRuntime,
+  archiveFilenamePattern,
+  drainWorkspace,
   hasErrorCode,
+  inspectLocalHosts,
   isContained,
   loadArmConfig,
   loadArmConfigOverrides,
+  normalizedPath,
   ObsidianVault,
+  readBoundedJsonInput,
+  readWorkspaceStatus,
+  readWorkspaceTelemetry,
   SemanticChangelog,
-  StateStore,
   saveArmConfig,
-  summarizeRuntimeDiagnostics,
-  TelemetryCollector,
   testMemorizerConnection,
+  verifyWorkspaceReadonly,
 } from "@windki/arm-core";
 import { z } from "zod";
-import { inspectLocalHosts } from "./hosts";
+import {
+  ArchiveResponseSchema,
+  AssetQuerySchema,
+  ChangelogQuerySchema,
+  ChangelogResponseSchema,
+  ConfigResponseSchema,
+  ConfigSaveResponseSchema,
+  ConfigUpdateSchema,
+  ConnectionRequestSchema,
+  ConnectionResponseSchema,
+  DrainRequestSchema,
+  DrainResponseSchema,
+  HostListResponseSchema,
+  LocateBlockQuerySchema,
+  LocateBlockResponseSchema,
+  type LocatedBlock,
+  MemoryResponseSchema,
+  ProvenanceQuerySchema,
+  ProvenanceResponseSchema,
+  RuntimeRequestSchema,
+  StatusResponseSchema,
+  TelemetryQuerySchema,
+  TelemetryResponseSchema,
+  VerifyResponseSchema,
+  WorkspaceQuerySchema,
+} from "@/contracts";
+import { anchorTarget, linksTo } from "@/memory-links";
+import { formatZodError } from "@/validation";
 
-const workspaceQuery = z.strictObject({
-  workspace: z.string().trim().min(1).optional(),
-  session: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]+$/u)
-    .optional(),
-});
-const assetQuerySchema = workspaceQuery.extend({
-  path: z.string().trim().min(1),
-});
-const configUpdate = z.strictObject({
-  scope: z.enum(["global", "workspace"]),
-  workspaceRoot: z.string().trim().min(1).optional(),
-  overrides: ArmConfigOverridesSchema.extend({
-    apiKey: z.string().optional(),
-    baseUrl: z.string().optional(),
-  }),
-  clearKeys: z.array(ArmConfigOverridesSchema.keyof()).optional(),
-  clearApiKey: z.boolean().optional(),
-});
-const connectionRequest = z.strictObject({
-  workspaceRoot: z.string().trim().min(1).optional(),
-  overrides: ArmConfigOverridesSchema.optional(),
-  timeoutMs: z.int().positive().max(60_000).optional(),
-  scope: configUpdate.shape.scope.optional(),
-  clearKeys: configUpdate.shape.clearKeys,
-  clearApiKey: configUpdate.shape.clearApiKey,
-});
-const runtimeRequest = z.strictObject({
-  workspaceRoot: z.string().trim().min(1),
-  sessionId: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]+$/u)
-    .optional(),
-});
-const drainRequest = runtimeRequest.extend({
-  timeoutMs: z.int().positive().max(2_147_483_647).optional(),
-});
 const imageExtensions = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
-
-export interface RouteOptions {
+const activeFile = "memories.md";
+interface RouteOptions {
   readonly workspaceRoot: string;
   readonly stateRoot: string;
   readonly homeDir?: string;
+  readonly vaultCache: { current?: { key: string; vault: ObsidianVault } };
 }
 
 function responseJson(
@@ -82,16 +75,8 @@ function responseJson(
   response.end(JSON.stringify(value));
 }
 
-async function readBody(request: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request) {
-    const buffer = Buffer.from(chunk);
-    size += buffer.length;
-    if (size > 64 * 1024) throw new RangeError("Request body exceeds 64 KiB");
-    chunks.push(buffer);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+function readBody(request: IncomingMessage): Promise<unknown> {
+  return readBoundedJsonInput(request, 5000, 64 * 1024);
 }
 
 function requiredWorkspaceRoot(value: string | undefined): string {
@@ -107,7 +92,25 @@ function requiredWorkspaceRoot(value: string | undefined): string {
 }
 
 function query(url: URL) {
-  return workspaceQuery.parse(Object.fromEntries(url.searchParams));
+  const values = Object.fromEntries(url.searchParams);
+  const route = url.pathname;
+  switch (route) {
+    case "/api/asset":
+      return { route, params: AssetQuerySchema.parse(values) } as const;
+    case "/api/changelog":
+      return { route, params: ChangelogQuerySchema.parse(values) } as const;
+    case "/api/telemetry":
+      return { route, params: TelemetryQuerySchema.parse(values) } as const;
+    case "/api/memory/provenance":
+      return { route, params: ProvenanceQuerySchema.parse(values) } as const;
+    case "/api/memory/locate":
+      return { route, params: LocateBlockQuerySchema.parse(values) } as const;
+    default:
+      return {
+        route: undefined,
+        params: WorkspaceQuerySchema.parse(values),
+      } as const;
+  }
 }
 
 async function loadScopedConfig(
@@ -128,32 +131,23 @@ async function loadScopedConfig(
   return config;
 }
 
-function scopedVault(
-  workspaceRoot: string,
-  sessionId: string | undefined,
-  config: ArmConfig,
-) {
-  return new ObsidianVault({
-    workspaceRoot,
-    memoryScope: config.memoryScope,
-    ...(sessionId !== undefined ? { sessionId } : {}),
+async function readBlocks(
+  vault: ObsidianVault,
+  file: string,
+): Promise<LocatedBlock[]> {
+  const content =
+    file === activeFile
+      ? await vault.readActiveContent()
+      : await vault.readArchiveContent(file);
+  const { semantics, episodics } = vault.parse(content, file);
+  return [...semantics, ...episodics].map((block) => ({ file, block }));
+}
+
+function linkedBlockKeys({ file, block }: LocatedBlock): string[] {
+  return block.wikilinks.flatMap(({ target }) => {
+    const anchor = anchorTarget(target);
+    return anchor ? [JSON.stringify([anchor.file ?? file, anchor.id])] : [];
   });
-}
-
-async function vaultFor(
-  workspaceRoot: string,
-  sessionId: string | undefined,
-  stateRoot: string,
-) {
-  const config = await loadScopedConfig(workspaceRoot, sessionId, stateRoot);
-  return scopedVault(workspaceRoot, sessionId, config);
-}
-
-function workspaceFrom(
-  params: z.infer<typeof workspaceQuery>,
-  fallback: string,
-) {
-  return resolve(params.workspace ?? fallback);
 }
 
 function maskedOverrides(
@@ -171,28 +165,17 @@ function maskedOverrides(
 
 function updateOverrides(
   current: ArmConfigOverrides,
-  input: Pick<
-    z.infer<typeof connectionRequest>,
-    "overrides" | "clearKeys" | "clearApiKey"
-  >,
+  input: {
+    readonly overrides?: ArmConfigOverrides | undefined;
+    readonly clearKeys?: readonly (keyof ArmConfigOverrides)[] | undefined;
+    readonly clearApiKey?: boolean | undefined;
+  },
 ): ArmConfigOverrides {
   const next = { ...current, ...input.overrides };
   if (input.clearApiKey || next.apiKey === "") delete next.apiKey;
   if (next.baseUrl === "") delete next.baseUrl;
   for (const key of input.clearKeys ?? []) delete next[key];
   return ArmConfigOverridesSchema.parse(next);
-}
-
-function runtimeFor(
-  workspaceRoot: string,
-  sessionId: string | undefined,
-  stateRoot: string,
-) {
-  return ArmRuntime.create({
-    workspaceRoot,
-    ...(sessionId !== undefined ? { sessionId } : {}),
-    stateRoot,
-  });
 }
 
 function forbiddenAssetSegment(segment: string) {
@@ -238,17 +221,38 @@ export async function handleApiRequest(
   options: RouteOptions,
 ): Promise<void> {
   try {
-    const assetQuery =
-      url.pathname === "/api/asset"
-        ? assetQuerySchema.parse(Object.fromEntries(url.searchParams))
-        : undefined;
-    const params = assetQuery ?? query(url);
-    const workspaceRoot = workspaceFrom(params, options.workspaceRoot);
+    const { route, params } = query(url);
+    const workspaceRoot = resolve(params.workspace ?? options.workspaceRoot);
     const sessionId = params.session;
-    if (request.method === "GET" && url.pathname === "/api/hosts") {
-      responseJson(response, 200, {
-        hosts: await inspectLocalHosts(workspaceRoot, options.homeDir),
+    const vaultFor = async () => {
+      const { memoryScope } = await loadScopedConfig(
+        workspaceRoot,
+        sessionId,
+        options.stateRoot,
+      );
+      const key = JSON.stringify([
+        normalizedPath(workspaceRoot),
+        memoryScope,
+        memoryScope === "session" ? sessionId : null,
+      ]);
+      if (options.vaultCache.current?.key === key)
+        return options.vaultCache.current.vault;
+      const vault = new ObsidianVault({
+        workspaceRoot,
+        memoryScope,
+        ...(sessionId !== undefined && { sessionId }),
       });
+      options.vaultCache.current = { key, vault };
+      return vault;
+    };
+    if (request.method === "GET" && url.pathname === "/api/hosts") {
+      responseJson(
+        response,
+        200,
+        HostListResponseSchema.parse({
+          hosts: await inspectLocalHosts(workspaceRoot, options.homeDir),
+        }),
+      );
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/config") {
@@ -260,16 +264,22 @@ export async function handleApiRequest(
       const environmentKey = process.env[effective.apiKeyEnv];
       const hasApiKey =
         effective.apiKey !== undefined || Boolean(environmentKey);
-      responseJson(response, 200, {
-        global: maskedOverrides(global),
-        workspace: maskedOverrides(workspace),
-        effective: maskedOverrides(effective, hasApiKey),
-        hasApiKey,
-      });
+      responseJson(
+        response,
+        200,
+        ConfigResponseSchema.parse({
+          global: maskedOverrides(global),
+          workspace: maskedOverrides(workspace),
+          effective: maskedOverrides(effective, hasApiKey),
+          hasApiKey,
+          defaultWorkspace: options.workspaceRoot,
+          workspaceRoot,
+        }),
+      );
       return;
     }
     if (request.method === "PUT" && url.pathname === "/api/config") {
-      const input = configUpdate.parse(await readBody(request));
+      const input = ConfigUpdateSchema.parse(await readBody(request));
       const target =
         input.scope === "global"
           ? { stateRoot: options.stateRoot }
@@ -277,17 +287,21 @@ export async function handleApiRequest(
       const current = await loadArmConfigOverrides(target);
       const validated = updateOverrides(current, input);
       await saveArmConfig(target, validated);
-      responseJson(response, 200, {
-        ok: true,
-        config: maskedOverrides(validated),
-      });
+      responseJson(
+        response,
+        200,
+        ConfigSaveResponseSchema.parse({
+          ok: true,
+          config: maskedOverrides(validated),
+        }),
+      );
       return;
     }
     if (
       request.method === "POST" &&
       url.pathname === "/api/config/test-connection"
     ) {
-      const input = connectionRequest.parse(await readBody(request));
+      const input = ConnectionRequestSchema.parse(await readBody(request));
       const root = resolve(input.workspaceRoot ?? options.workspaceRoot);
       const [global, workspace] = await Promise.all([
         loadArmConfigOverrides({ stateRoot: options.stateRoot }),
@@ -303,19 +317,25 @@ export async function handleApiRequest(
       responseJson(
         response,
         200,
-        await testMemorizerConnection(config, input.timeoutMs),
+        ConnectionResponseSchema.parse(
+          await testMemorizerConnection(config, input.timeoutMs),
+        ),
       );
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/memory") {
-      const vault = await vaultFor(workspaceRoot, sessionId, options.stateRoot);
-      const snapshot = await vault.readSnapshot();
-      responseJson(response, 200, {
-        fileName: "memories.md",
-        content: snapshot.activeContent,
-        document: vault.parse(snapshot.activeContent),
-        archives: Object.keys(snapshot.archives).sort(),
-      });
+      const vault = await vaultFor();
+      const content = await vault.readActiveContent();
+      responseJson(
+        response,
+        200,
+        MemoryResponseSchema.parse({
+          fileName: activeFile,
+          content,
+          document: vault.parse(content),
+          archives: await vault.listArchiveFilenames(),
+        }),
+      );
       return;
     }
     if (
@@ -327,36 +347,93 @@ export async function handleApiRequest(
       );
       const filename = z
         .string()
-        .regex(/^memories_\d+\.md$/u)
+        .regex(archiveFilenamePattern)
         .parse(rawFilename);
-      const vault = await vaultFor(workspaceRoot, sessionId, options.stateRoot);
+      const vault = await vaultFor();
       await access(vault.activeFilename);
-      const content = await readFile(
-        await vault.resolveAsset(filename),
-        "utf8",
-      );
-      responseJson(response, 200, {
-        fileName: filename,
-        content,
-        document: vault.parse(content),
-      });
-      return;
-    }
-    if (request.method === "GET" && url.pathname === "/api/changelog") {
-      const vault = await vaultFor(workspaceRoot, sessionId, options.stateRoot);
+      const content = await vault.readArchiveContent(filename);
       responseJson(
         response,
         200,
-        await new SemanticChangelog(
-          resolve(vault.memoryDirectory, ".state"),
-        ).read(),
+        ArchiveResponseSchema.parse({
+          fileName: filename,
+          content,
+          document: vault.parse(content, filename),
+        }),
       );
       return;
     }
-    if (request.method === "GET" && url.pathname === "/api/asset") {
-      if (!assetQuery) throw new Error("Asset path is required");
-      const vault = await vaultFor(workspaceRoot, sessionId, options.stateRoot);
-      const filename = await assetPath(vault, assetQuery.path);
+    if (
+      request.method === "GET" &&
+      (route === "/api/memory/provenance" || route === "/api/memory/locate")
+    ) {
+      const vault = await vaultFor();
+      const archiveNames = await vault.listArchiveFilenames();
+      const findTarget = ({ block }: LocatedBlock) => block.id === params.id;
+      if (route === "/api/memory/locate") {
+        for (const file of [activeFile, ...archiveNames.toReversed()]) {
+          const target = (await readBlocks(vault, file)).find(findTarget);
+          if (target) {
+            responseJson(
+              response,
+              200,
+              LocateBlockResponseSchema.parse(target),
+            );
+            return;
+          }
+        }
+        responseJson(response, 404, { error: "Memory anchor not found" });
+        return;
+      }
+      const filenames = [activeFile, ...archiveNames];
+      if (!filenames.includes(params.fileName)) {
+        responseJson(response, 404, { error: "Memory file not found" });
+        return;
+      }
+      const targetBlocks = await readBlocks(vault, params.fileName);
+      const target = targetBlocks.find(findTarget);
+      if (!target) {
+        responseJson(response, 404, { error: "Memory anchor not found" });
+        return;
+      }
+      const allBlocks = (
+        await Promise.all(
+          filenames.map((file) =>
+            file === params.fileName ? targetBlocks : readBlocks(vault, file),
+          ),
+        )
+      ).flat();
+      const targetAnchor = { file: target.file, id: target.block.id };
+      const outgoingKeys = new Set(linkedBlockKeys(target));
+      const incoming = [];
+      const outgoing = [];
+      for (const entry of allBlocks) {
+        if (linksTo(entry, targetAnchor)) incoming.push(entry);
+        if (outgoingKeys.has(JSON.stringify([entry.file, entry.block.id])))
+          outgoing.push(entry);
+      }
+      responseJson(
+        response,
+        200,
+        ProvenanceResponseSchema.parse({ incoming, outgoing }),
+      );
+      return;
+    }
+    if (request.method === "GET" && route === "/api/changelog") {
+      const vault = await vaultFor();
+      const entries = await new SemanticChangelog(
+        resolve(vault.memoryDirectory, ".state"),
+      ).read();
+      responseJson(
+        response,
+        200,
+        ChangelogResponseSchema.parse(entries.slice(-params.limit)),
+      );
+      return;
+    }
+    if (request.method === "GET" && route === "/api/asset") {
+      const vault = await vaultFor();
+      const filename = await assetPath(vault, params.path);
       const content = await readFile(filename);
       const extension = extname(filename).toLowerCase();
       response.writeHead(200, {
@@ -386,84 +463,86 @@ export async function handleApiRequest(
         ...(sessionId !== undefined ? { sessionId } : {}),
       });
       if (live) {
-        responseJson(response, 200, live);
+        responseJson(response, 200, StatusResponseSchema.parse(live));
         return;
       }
-      const vault = scopedVault(workspaceRoot, sessionId, config);
-      const stateDirectory = join(vault.memoryDirectory, ".state");
-      const [state, records] = await Promise.all([
-        new StateStore(stateDirectory).readReadonly(),
-        new TelemetryCollector(stateDirectory).readReadonly(),
-      ]);
-      responseJson(response, 200, {
-        enabled: config.enabled,
-        busy: false,
-        ...state,
-        diagnostics: summarizeRuntimeDiagnostics({
-          enabled: config.enabled,
-          busy: false,
-          state,
-          records,
-          daemonRunning: false,
-        }),
-      });
-      return;
-    }
-    if (request.method === "GET" && url.pathname === "/api/telemetry") {
-      const vault = await vaultFor(workspaceRoot, sessionId, options.stateRoot);
       responseJson(
         response,
         200,
-        await new TelemetryCollector(
-          resolve(vault.memoryDirectory, ".state"),
-        ).read(),
+        StatusResponseSchema.parse(
+          await readWorkspaceStatus({
+            workspaceRoot,
+            ...(sessionId !== undefined && { sessionId }),
+            config,
+            daemonRunning: false,
+          }),
+        ),
+      );
+      return;
+    }
+    if (request.method === "GET" && route === "/api/telemetry") {
+      const config = await loadScopedConfig(
+        workspaceRoot,
+        sessionId,
+        options.stateRoot,
+      );
+      const telemetry = await readWorkspaceTelemetry({
+        workspaceRoot,
+        ...(sessionId !== undefined && { sessionId }),
+        config,
+      });
+      const records = params.event
+        ? telemetry.filter((record) => record.event === params.event)
+        : telemetry;
+      responseJson(
+        response,
+        200,
+        TelemetryResponseSchema.parse(records.slice(-params.limit)),
       );
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/verify") {
-      const input = runtimeRequest.parse(await readBody(request));
-      await loadScopedConfig(
-        input.workspaceRoot,
+      const input = RuntimeRequestSchema.parse(await readBody(request));
+      const root = resolve(input.workspaceRoot);
+      const config = await loadScopedConfig(
+        root,
         input.sessionId,
         options.stateRoot,
         "sessionId",
       );
-      const runtime = await runtimeFor(
-        input.workspaceRoot,
-        input.sessionId,
-        options.stateRoot,
+      responseJson(
+        response,
+        200,
+        VerifyResponseSchema.parse(
+          await verifyWorkspaceReadonly({
+            ...input,
+            workspaceRoot: root,
+            config,
+          }),
+        ),
       );
-      responseJson(response, 200, await runtime.verify());
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/drain") {
-      const input = drainRequest.parse(await readBody(request));
-      await loadScopedConfig(
-        input.workspaceRoot,
+      const input = DrainRequestSchema.parse(await readBody(request));
+      const root = resolve(input.workspaceRoot);
+      const config = await loadScopedConfig(
+        root,
         input.sessionId,
         options.stateRoot,
         "sessionId",
       );
       const client = new ArmDaemonClient({ stateRoot: options.stateRoot });
-      if (await client.status()) {
-        await client.drain({
-          workspaceRoot: input.workspaceRoot,
-          ...(input.sessionId !== undefined
-            ? { sessionId: input.sessionId }
-            : {}),
-          ...(input.timeoutMs !== undefined
-            ? { timeoutMs: input.timeoutMs }
-            : {}),
-        });
-      } else {
-        const runtime = await runtimeFor(
-          input.workspaceRoot,
-          input.sessionId,
-          options.stateRoot,
-        );
-        await runtime.drain(input.timeoutMs);
-      }
-      responseJson(response, 200, { ok: true });
+      await drainWorkspace(
+        {
+          workspaceRoot: root,
+          ...(input.sessionId !== undefined && { sessionId: input.sessionId }),
+          ...(input.timeoutMs !== undefined && { timeoutMs: input.timeoutMs }),
+          config,
+        },
+        client,
+      );
+      responseJson(response, 200, DrainResponseSchema.parse({ ok: true }));
       return;
     }
     responseJson(response, 404, { error: "Not found" });
@@ -471,6 +550,10 @@ export async function handleApiRequest(
     const status = errorStatus(cause);
     if (cause instanceof SyntaxError) {
       responseJson(response, status, { error: "Invalid JSON" });
+      return;
+    }
+    if (cause instanceof z.ZodError) {
+      responseJson(response, status, { error: formatZodError(cause) });
       return;
     }
     responseJson(response, status, {

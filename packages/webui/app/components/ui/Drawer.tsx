@@ -2,7 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef } from "react";
-import { useI18n } from "@/app/lib/i18n";
+import { useI18n } from "../../lib/i18n";
 import { Button } from "./Button";
 
 export function Drawer({
@@ -20,6 +20,7 @@ export function Drawer({
 }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
+  const pointerDownOnBackdrop = useRef<number | undefined>(undefined);
   const titleId = useId();
   useEffect(() => {
     const element = dialog.current;
@@ -28,6 +29,7 @@ export function Drawer({
     if (open && !element.open) element.showModal();
     if (!open && element.open) element.close();
     return () => {
+      pointerDownOnBackdrop.current = undefined;
       if (element.open) element.close();
     };
   }, [open]);
@@ -36,6 +38,26 @@ export function Drawer({
       ref={dialog}
       className="ui-drawer"
       aria-labelledby={titleId}
+      onPointerDown={(event) => {
+        pointerDownOnBackdrop.current =
+          event.button === 0 && event.target === event.currentTarget
+            ? event.pointerId
+            : undefined;
+      }}
+      onPointerUp={(event) => {
+        const startedOnBackdrop =
+          pointerDownOnBackdrop.current === event.pointerId;
+        pointerDownOnBackdrop.current = undefined;
+        if (
+          startedOnBackdrop &&
+          event.button === 0 &&
+          event.target === event.currentTarget
+        )
+          onClose();
+      }}
+      onPointerCancel={() => {
+        pointerDownOnBackdrop.current = undefined;
+      }}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

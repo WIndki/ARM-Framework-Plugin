@@ -6,8 +6,12 @@ import {
   type ServerResponse,
 } from "node:http";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { hasErrorCode, isContained, resolveStateRoot } from "@windki/arm-core";
+import {
+  hasErrorCode,
+  isContained,
+  type ObsidianVault,
+  resolveStateRoot,
+} from "@windki/arm-core";
 import { z } from "zod";
 import { handleApiRequest } from "./routes";
 
@@ -26,11 +30,10 @@ const contentTypes = new Map([
 ]);
 
 async function resolveClientDir(): Promise<string> {
-  for (const url of [
-    new URL("./client", import.meta.url),
-    new URL("../dist/client", import.meta.url),
+  for (const directory of [
+    path.resolve(import.meta.dirname, "client"),
+    path.resolve(import.meta.dirname, "../dist/client"),
   ]) {
-    const directory = fileURLToPath(url);
     try {
       if ((await stat(path.join(directory, "index.html"))).isFile())
         return await realpath(directory);
@@ -66,6 +69,9 @@ export interface ArmWebUiServerOptions {
 }
 
 export class ArmWebUiServer {
+  private readonly vaultCache: {
+    current?: { key: string; vault: ObsidianVault };
+  } = {};
   private readonly server = createServer((request, response) => {
     void this.handle(request, response);
   });
@@ -121,11 +127,6 @@ export class ArmWebUiServer {
     }
   }
 
-  get address(): string | undefined {
-    if (!this.started) return undefined;
-    return `http://127.0.0.1:${this.port}`;
-  }
-
   async close(): Promise<void> {
     if (this.closePromise) return this.closePromise;
     if (!this.started) return;
@@ -136,6 +137,7 @@ export class ArmWebUiServer {
       this.boundPort = undefined;
       this.closePromise = undefined;
     });
+    this.server.closeIdleConnections();
     return this.closePromise;
   }
 
@@ -174,7 +176,7 @@ export class ArmWebUiServer {
       }
       const host = request.headers.host?.toLowerCase();
       const port = this.port;
-      if (host !== "127.0.0.1:" + port && host !== "localhost:" + port) {
+      if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) {
         response.writeHead(400, { "cache-control": "no-store" });
         response.end("Invalid Host header");
         return;
@@ -193,24 +195,12 @@ export class ArmWebUiServer {
           "content-security-policy":
             "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'",
         });
-        const escapedWorkspace = this.workspaceRoot
-          .replaceAll("&", "&amp;")
-          .replaceAll('"', "&quot;")
-          .replaceAll("<", "&lt;")
-          .replaceAll(">", "&gt;");
-        response.end(
-          html
-            .toString("utf8")
-            .replace(
-              "</head>",
-              () =>
-                `<meta name="arm-workspace" content="${escapedWorkspace}"></head>`,
-            ),
-        );
+        response.end(html);
         return;
       }
       if (url.pathname.startsWith("/api/")) {
         await handleApiRequest(request, response, url, {
+          vaultCache: this.vaultCache,
           workspaceRoot: this.workspaceRoot,
           stateRoot: this.stateRoot,
           ...(this.homeDir !== undefined && { homeDir: this.homeDir }),

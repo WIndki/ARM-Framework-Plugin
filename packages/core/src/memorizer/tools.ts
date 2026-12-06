@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { open, readFile, realpath, stat } from "node:fs/promises";
+import { open, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { glob } from "tinyglobby";
 import { z } from "zod";
@@ -8,10 +8,13 @@ import {
   hasErrorCode,
   isContained,
   normalizedPath,
+  workspaceGlobIgnore,
 } from "@/fs/fs-utils";
-import {
-  StagedMemoryOperationSchema,
-  type StagedMemoryTransaction,
+import { TrajectoryTextLimitError } from "@/trajectory/jsonl-reader";
+import type { NativeTrajectoryReader } from "@/trajectory/native-reader";
+import type {
+  StagedMemoryOperation,
+  StagedMemoryTransaction,
 } from "@/vault/staged-memory-transaction";
 
 const nonempty = z.string().min(1);
@@ -50,6 +53,38 @@ const imageTypes = new Map([
   [".webp", "image/webp"],
   [".gif", "image/gif"],
 ]);
+
+const maxTextBytes = 2 * 1024 * 1024;
+
+async function boundedText(filename: string): Promise<string | undefined> {
+  const file = await open(filename, "r");
+  try {
+    const { size } = await file.stat();
+    if (size > maxTextBytes) return undefined;
+    const buffer = Buffer.alloc(size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await file.read(
+        buffer,
+        offset,
+        Math.min(
+          buffer.length - offset,
+          offset < 8192 ? 8192 - offset : maxTextBytes,
+        ),
+        offset,
+      );
+      if (!bytesRead) break;
+      offset += bytesRead;
+      if (buffer.subarray(0, Math.min(offset, 8192)).includes(0))
+        return undefined;
+    }
+    return offset > maxTextBytes
+      ? undefined
+      : buffer.toString("utf8", 0, offset);
+  } finally {
+    await file.close();
+  }
+}
 
 function isReserved(relative: string): boolean {
   const parts = relative.toLowerCase().split(path.sep);
@@ -100,26 +135,53 @@ export function createMemorizerTools(options: {
   workspaceRoot: string;
   transaction: StagedMemoryTransaction;
   maxImageBytes: number;
-  trajectoryFiles?: ReadonlyMap<string, string>;
+  readers?: readonly NativeTrajectoryReader[];
 }) {
   const root = path.resolve(options.workspaceRoot);
   const activeFilename = options.transaction.vault.activeFilename;
+  const readers = new Map(
+    options.readers?.map((reader) => [reader.sourceId, reader]),
+  );
+  let canonicalMemory:
+    | Promise<{ filename: string; directory: string }>
+    | undefined;
+  function memoryPaths() {
+    canonicalMemory ??= realpath(path.dirname(activeFilename))
+      .then(async (directory) => {
+        const filename = await realpath(activeFilename).catch(
+          (cause: unknown) => {
+            if (!hasErrorCode(cause, "ENOENT")) throw cause;
+            return path.join(directory, path.basename(activeFilename));
+          },
+        );
+        return { filename, directory };
+      })
+      .catch((cause: unknown) => {
+        canonicalMemory = undefined;
+        throw cause;
+      });
+    return canonicalMemory;
+  }
   async function resolveWorkspace(
     target: string,
     canonicalRoot: string,
   ): Promise<string> {
-    const filename = workspacePath(root, target);
+    const filename = workspacePath(
+      root,
+      target === "memories.md" ? activeFilename : target,
+    );
     const resolved = await realpath(filename).catch(async (cause: unknown) => {
+      if (!hasErrorCode(cause, "ENOENT")) throw cause;
+      if (normalizedPath(filename) === normalizedPath(activeFilename))
+        return (await memoryPaths()).filename;
       if (
-        !hasErrorCode(cause, "ENOENT") ||
-        path.basename(filename) !==
-          options.transaction.snapshot.createdArchive?.filename
+        path.basename(filename) !== options.transaction.createdArchive?.filename
       )
         throw cause;
       const parent = await realpath(path.dirname(filename));
       if (
         normalizedPath(parent) !==
-        normalizedPath(await realpath(path.dirname(activeFilename)))
+        normalizedPath((await memoryPaths()).directory)
       )
         throw cause;
       return path.join(parent, path.basename(filename));
@@ -128,17 +190,14 @@ export function createMemorizerTools(options: {
   }
   async function stagedText(filename: string): Promise<string | undefined> {
     const canonicalFilename = normalizedPath(filename);
-    if (normalizedPath(await realpath(activeFilename)) === canonicalFilename)
+    const { filename: active, directory } = await memoryPaths();
+    if (normalizedPath(active) === canonicalFilename)
       return options.transaction.activeContent;
-    const archive = options.transaction.snapshot.createdArchive;
+    const archive = options.transaction.createdArchive;
     if (
       archive &&
-      normalizedPath(
-        path.join(
-          await realpath(path.dirname(activeFilename)),
-          archive.filename,
-        ),
-      ) === canonicalFilename
+      normalizedPath(path.join(directory, archive.filename)) ===
+        canonicalFilename
     )
       return archive.content;
     return undefined;
@@ -152,8 +211,7 @@ export function createMemorizerTools(options: {
       followSymbolicLinks: false,
       dot: true,
       ignore: [
-        "**/.git/**",
-        "**/node_modules/**",
+        ...workspaceGlobIgnore,
         "**/.state/**",
         "**/.arm/**/config.json",
       ],
@@ -165,9 +223,16 @@ export function createMemorizerTools(options: {
           isContained(canonicalRoot, file) &&
           !isReserved(path.relative(canonicalRoot, file)),
       );
-    const resolved = await Promise.all(allowed.map((file) => realpath(file)));
+    const resolved = await Promise.all(
+      allowed.map((file) =>
+        realpath(file).catch((cause: unknown) => {
+          if (!hasErrorCode(cause, "ENOENT")) throw cause;
+        }),
+      ),
+    );
     return resolved.filter(
-      (file) =>
+      (file): file is string =>
+        typeof file === "string" &&
         isContained(canonicalRoot, file) &&
         !isReserved(path.relative(canonicalRoot, file)),
     );
@@ -175,18 +240,31 @@ export function createMemorizerTools(options: {
   return {
     async read_file(raw: ReadFileInput): Promise<ReadFileResult> {
       const input = ReadFileSchema.parse(raw);
-      const trajectory = options.trajectoryFiles?.get(input.path);
+      const reader =
+        input.path === "memories.md" ? undefined : readers.get(input.path);
+      if (reader?.readTextRange) {
+        const text = await reader.readTextRange(
+          input.startLine ?? 1,
+          input.endLine ?? Number.MAX_SAFE_INTEGER,
+          maxTextBytes,
+        );
+        return { type: "text", text };
+      }
+      const trajectory = reader?.filename;
       const filename =
-        trajectory ??
-        (await resolveWorkspace(input.path, await realpath(root)));
+        trajectory !== undefined
+          ? path.resolve(root, trajectory)
+          : await resolveWorkspace(input.path, await realpath(root));
       let content =
         trajectory === undefined ? await stagedText(filename) : undefined;
       if (content === undefined) {
         const mediaType = imageTypes.get(path.extname(filename).toLowerCase());
         if (mediaType)
           return readImage(filename, mediaType, options.maxImageBytes);
-        content = await readFile(filename, "utf8");
+        content = await boundedText(filename);
       }
+      if (content === undefined || Buffer.byteLength(content) > maxTextBytes)
+        throw new RangeError("Text input is binary or exceeds 2 MiB");
       const lines = content.split(/\r?\n/u);
       if (lines.at(-1) === "") lines.pop();
       const start = input.startLine ?? 1;
@@ -202,13 +280,30 @@ export function createMemorizerTools(options: {
       const input = GrepSchema.parse(raw);
       const canonicalRoot = await realpath(root);
       const pattern = new RegExp(input.pattern, "u");
-      const targets = new Map<string, string>();
+      const targets = new Map<
+        string,
+        { filename?: string; reader?: NativeTrajectoryReader }
+      >();
+      const addReader = (name: string, reader: NativeTrajectoryReader) => {
+        const filename =
+          reader.filename === undefined
+            ? undefined
+            : path.resolve(root, reader.filename);
+        if (filename !== undefined || reader.readTextRange)
+          targets.set(name, {
+            reader,
+            ...(filename !== undefined && { filename }),
+          });
+      };
       const trajectory =
-        input.path === undefined
+        input.path === undefined || input.path === "memories.md"
           ? undefined
-          : options.trajectoryFiles?.get(input.path);
-      if (input.path && trajectory !== undefined) {
-        targets.set(input.path, trajectory);
+          : readers.get(input.path);
+      if (
+        input.path &&
+        (trajectory?.filename !== undefined || trajectory?.readTextRange)
+      ) {
+        addReader(input.path, trajectory);
       } else {
         const requested =
           input.path === undefined
@@ -223,24 +318,63 @@ export function createMemorizerTools(options: {
         for (const filename of files)
           targets.set(
             path.relative(canonicalRoot, filename).replaceAll("\\", "/"),
-            filename,
+            { filename },
           );
         if (!input.path && !input.glob)
-          for (const [source, filename] of options.trajectoryFiles ?? [])
-            targets.set(source, filename);
+          for (const [source, reader] of readers) addReader(source, reader);
       }
       const results: { path: string; line: number; text: string }[] = [];
-      for (const [name, filename] of targets) {
-        if (imageTypes.has(path.extname(filename).toLowerCase())) continue;
+      const limit = input.maxResults ?? 100;
+      for (const [name, { filename, reader }] of targets) {
+        if (reader?.readTextRange) {
+          const latest = await reader.getLatestUnit();
+          const nextUnit = (after: number) =>
+            reader.nextUnit ? reader.nextUnit(after) : after + 1;
+          let batchSize = 256;
+          for (
+            let start = await nextUnit(0);
+            start !== null && start <= latest;
+          ) {
+            const end = Math.min(start + batchSize - 1, latest);
+            let content: string;
+            try {
+              content = await reader.readTextRange(start, end, maxTextBytes);
+            } catch (cause) {
+              if (!(cause instanceof TrajectoryTextLimitError)) throw cause;
+              if (end === start) start = await nextUnit(end);
+              else batchSize = Math.max(1, Math.floor((end - start + 1) / 2));
+              continue;
+            }
+            if (batchSize < 256) batchSize = Math.min(256, batchSize * 2);
+            for (const row of content ? content.split("\n") : []) {
+              const separator = row.indexOf(": ");
+              const line = Number(row.slice(0, separator));
+              if (separator < 1 || !Number.isSafeInteger(line) || line < 1)
+                throw new Error(
+                  "Trajectory reader returned an invalid numbered line",
+                );
+              const text = row.slice(separator + 2);
+              if (pattern.test(text)) results.push({ path: name, line, text });
+              if (results.length >= limit) return results;
+            }
+            start = await nextUnit(end);
+          }
+          continue;
+        }
+        if (
+          filename === undefined ||
+          imageTypes.has(path.extname(filename).toLowerCase())
+        )
+          continue;
         const content =
-          (options.trajectoryFiles?.has(name)
-            ? undefined
-            : await stagedText(filename)) ?? (await readFile(filename, "utf8"));
-        if (content.includes("\0")) continue;
+          (reader ? undefined : await stagedText(filename)) ??
+          (await boundedText(filename));
+        if (content === undefined || Buffer.byteLength(content) > maxTextBytes)
+          continue;
         for (const [index, text] of content.split(/\r?\n/u).entries()) {
           if (pattern.test(text))
             results.push({ path: name, line: index + 1, text });
-          if (results.length >= (input.maxResults ?? 100)) return results;
+          if (results.length >= limit) return results;
         }
       }
       return results;
@@ -252,10 +386,8 @@ export function createMemorizerTools(options: {
         path.relative(canonicalRoot, file).replaceAll("\\", "/"),
       );
     },
-    async apply_patch(raw: z.infer<typeof StagedMemoryOperationSchema>) {
-      const snapshot = await options.transaction.applyPatch(
-        StagedMemoryOperationSchema.parse(raw),
-      );
+    apply_patch(raw: StagedMemoryOperation) {
+      const snapshot = options.transaction.applyPatch(raw);
       return {
         applied: true,
         ...(snapshot.createdArchive && {

@@ -9,12 +9,10 @@ export default defineConfig({
   root: path.resolve(dirname, "app"),
   base: "/",
   plugins: [react(), tailwindcss()],
-  resolve: {
-    alias: {
-      "@app": path.resolve(dirname, "app"),
-      "@/app": path.resolve(dirname, "app"),
-    },
+  server: {
+    proxy: { "/api": { target: "http://127.0.0.1:4318", changeOrigin: true } },
   },
+  resolve: { alias: { "@": path.resolve(dirname, "src") } },
   build: {
     outDir: path.resolve(dirname, "dist/client"),
     emptyOutDir: true,

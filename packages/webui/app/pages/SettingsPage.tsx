@@ -1,4 +1,3 @@
-import type { ArmConfigOverrides } from "@windki/arm-core";
 import {
   Activity,
   Brain,
@@ -16,20 +15,28 @@ import {
   Sparkles,
   Zap,
 } from "lucide-react";
-import type { FormEvent, ReactElement } from "react";
-import { cloneElement, useId, useState } from "react";
-import { Badge } from "@/app/components/ui/Badge";
-import { Button } from "@/app/components/ui/Button";
-import { Card, CardBody, CardHeader } from "@/app/components/ui/Card";
-import { Tabs } from "@/app/components/ui/Tabs";
-import { useToast } from "@/app/components/ui/Toast";
-import { api } from "@/app/lib/api";
-import { useI18n } from "@/app/lib/i18n";
-import type {
-  ConfigResponse,
-  ConfigUpdate,
-  ConnectionTestResult,
-} from "@/app/lib/types";
+import type { FormEvent, ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import {
+  type ArmConfigOverrides,
+  type ConfigResponse,
+  type ConfigUpdate,
+  type ConnectionTestResult,
+  Efforts,
+  MemoryScopes,
+  Providers,
+} from "@/contracts";
+import { Alert } from "../components/ui/Alert";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { Card, CardBody, CardHeader } from "../components/ui/Card";
+import { ConfigSection } from "../components/ui/ConfigSection";
+import { FormField } from "../components/ui/FormField";
+import { Select } from "../components/ui/Select";
+import { Tabs } from "../components/ui/Tabs";
+import { useToast } from "../components/ui/Toast";
+import { api } from "../lib/api";
+import { localizeConnectionMessage, useI18n } from "../lib/i18n";
 
 const presets = [
   {
@@ -65,18 +72,15 @@ const numbers = [
   "maxVerificationRetries",
   "maxImageBytes",
 ] as const;
-const providers = ["openai", "anthropic", "openai-compatible"] as const;
-const memoryScopes = ["workspace", "session"] as const;
-const efforts = [
-  { id: "none", icon: Zap },
-  { id: "minimal", icon: Circle },
-  { id: "low", icon: Activity },
-  { id: "medium", icon: Gauge },
-  { id: "high", icon: Brain },
-  { id: "default", icon: Cpu },
-] as const;
-const effortIds = [...efforts.map(({ id }) => id), ""] as const;
-type Effort = (typeof effortIds)[number];
+const effortIcons = {
+  none: Zap,
+  minimal: Circle,
+  low: Activity,
+  medium: Gauge,
+  high: Brain,
+  default: Cpu,
+};
+type Effort = (typeof Efforts)[number] | "";
 type Scope = ConfigUpdate["scope"];
 
 export function SettingsPage({
@@ -88,54 +92,52 @@ export function SettingsPage({
   workspace: string;
   onSave: () => void;
 }) {
-  const { t } = useI18n();
-  const [scope, setScope] = useState<Scope>("workspace");
-  return (
-    <>
-      <Tabs
-        label={t("configScope")}
-        value={scope}
-        onChange={setScope}
-        items={[
-          { id: "workspace", label: t("workspace"), icon: Layers },
-          { id: "global", label: t("global"), icon: Globe },
-        ]}
-      />
-      {config && (
-        <SettingsForm
-          key={scope + JSON.stringify(config[scope])}
-          config={config}
-          workspace={workspace}
-          scope={scope}
-          onSave={onSave}
-        />
-      )}
-    </>
-  );
+  return config ? (
+    <SettingsForm config={config} workspace={workspace} onSave={onSave} />
+  ) : null;
 }
 
 function SettingsForm({
   config,
   workspace,
-  scope,
   onSave,
 }: {
   config: ConfigResponse;
   workspace: string;
-  scope: Scope;
   onSave: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const toast = useToast();
   const formId = useId();
-  const saved = config[scope];
+  const clearApiKeyId = `${formId}-clear-api-key`;
+  const [scope, setScope] = useState<Scope>("workspace");
+  const [lastSave, setLastSave] = useState<{
+    previous: ConfigResponse;
+    scope: Scope;
+    overrides: ConfigResponse[Scope];
+  }>();
+  const saved =
+    lastSave?.previous === config && lastSave.scope === scope
+      ? lastSave.overrides
+      : config[scope];
   const [draft, setDraft] = useState<
     Partial<Record<keyof ArmConfigOverrides, string>>
   >({});
   const [clearApiKey, setClearApiKey] = useState(false);
   const [pending, setPending] = useState<"save" | "test">();
+  const locked = pending !== undefined;
   const [result, setResult] = useState<ConnectionTestResult>();
   const [error, setError] = useState<string>();
+  const submitController = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => submitController.current?.abort(), []);
+  function changeScope(next: Scope) {
+    if (next === scope || submitController.current) return;
+    setScope(next);
+    setDraft({});
+    setClearApiKey(false);
+    setResult(undefined);
+    setError(undefined);
+  }
   const value = (key: keyof ArmConfigOverrides) =>
     draft[key] ??
     (key !== "apiKey" && saved[key] !== undefined ? String(saved[key]) : "");
@@ -161,15 +163,15 @@ function SettingsForm({
     const enabled = read("enabled");
     if (enabled) overrides.enabled = enabled === "true";
     const provider = read("memorizerProvider");
-    const providerValue = providers.find((option) => option === provider);
+    const providerValue = Providers.find((option) => option === provider);
     if (providerValue) overrides.memorizerProvider = providerValue;
     const memoryScope = read("memoryScope");
-    const memoryScopeValue = memoryScopes.find(
+    const memoryScopeValue = MemoryScopes.find(
       (option) => option === memoryScope,
     );
     if (memoryScopeValue) overrides.memoryScope = memoryScopeValue;
     const effort = read("reasoningEffort");
-    const effortValue = efforts.find(({ id }) => id === effort)?.id;
+    const effortValue = Efforts.find((option) => option === effort);
     if (effortValue) overrides.reasoningEffort = effortValue;
     for (const key of textFields) {
       const current = read(key);
@@ -177,7 +179,16 @@ function SettingsForm({
     }
     for (const key of numbers) {
       const current = read(key);
-      if (current) overrides[key] = Number(current);
+      if (current) {
+        const parsed = Number(current);
+        if (
+          !/^\d+$/u.test(current) ||
+          !Number.isSafeInteger(parsed) ||
+          parsed < (key === "maxVerificationRetries" ? 0 : 1)
+        )
+          throw new RangeError(`${t("settingsRequestError")} · ${t(key)}`);
+        overrides[key] = parsed;
+      }
     }
     const apiKey = value("apiKey").trim();
     if (!clearApiKey && apiKey) overrides.apiKey = apiKey;
@@ -191,80 +202,101 @@ function SettingsForm({
   }
 
   async function submit(action: "save" | "test") {
+    if (submitController.current) return;
+    const controller = new AbortController();
+    submitController.current = controller;
     setPending(action);
     setError(undefined);
     setResult(undefined);
     try {
       const update = input();
       if (action === "test") {
-        const next = await api.testConnection(update);
+        const next = await api.testConnection(update, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
         setResult(next);
         toast(
           t(next.ok ? "connectionOk" : "connectionFailed"),
-          next.ok ? "success" : "error",
+          next.ok ? "success" : "danger",
         );
       } else {
-        await api.saveConfig(update);
+        const { config: overrides } = await api.saveConfig(update, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setLastSave({ previous: config, scope, overrides });
         setDraft({});
         setClearApiKey(false);
         onSave();
         toast(t("settingsSaved"), "success");
       }
     } catch (cause) {
-      setError(
-        cause instanceof Error && cause.name === "ApiError"
-          ? t("settingsRequestError")
-          : t("unavailable"),
-      );
-      toast(t("settingsRequestError"), "error");
+      if (!controller.signal.aborted) {
+        const message = cause instanceof Error ? cause.message : String(cause);
+        setError(message);
+        toast(message, "danger");
+      }
     } finally {
-      setPending(undefined);
+      if (submitController.current === controller) {
+        submitController.current = undefined;
+        if (!controller.signal.aborted) setPending(undefined);
+      }
     }
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const submitter =
-      event.nativeEvent instanceof SubmitEvent
-        ? event.nativeEvent.submitter
-        : null;
-    void submit(submitter?.getAttribute("value") === "test" ? "test" : "save");
+    void submit("save");
   }
 
   function field(
     key: keyof ArmConfigOverrides,
     label: string,
-    control: ReactElement<{ id?: string; "aria-describedby"?: string }>,
+    control: (props: {
+      id: string;
+      "aria-describedby"?: string;
+      disabled: boolean;
+    }) => ReactNode,
   ) {
     const effective = key !== "apiKey" ? config.effective[key] : undefined;
-    const id = formId + "-" + key;
+    const id = `${formId}-${key}`;
     return (
-      <div key={key} className="console-field">
-        <label htmlFor={id} className="font-medium">
-          {label}
-        </label>
-        {cloneElement(control, {
-          id,
-          ...(effective !== undefined && {
-            "aria-describedby": id + "-effective",
-          }),
-        })}
-        {effective !== undefined && (
-          <small id={id + "-effective"} className="text-muted">
-            {t("effectiveValue")} ·{" "}
-            {typeof effective === "boolean"
-              ? t(effective ? "enabled" : "disabled")
-              : String(effective)}
-          </small>
-        )}
-      </div>
+      <FormField
+        key={key}
+        id={id}
+        label={label}
+        effective={
+          effective === undefined
+            ? undefined
+            : t("effectiveValue") +
+              " · " +
+              (typeof effective === "boolean"
+                ? t(effective ? "enabled" : "disabled")
+                : key === "memoryScope"
+                  ? t(config.effective.memoryScope)
+                  : String(effective))
+        }
+      >
+        {(props) => control({ ...props, disabled: locked })}
+      </FormField>
     );
   }
 
   return (
-    <form className="grid gap-5" onSubmit={onSubmit}>
-      <Card>
-        <CardHeader
+    <>
+      <Tabs
+        label={t("configScope")}
+        value={scope}
+        onChange={changeScope}
+        disabled={locked}
+        items={[
+          { id: "workspace", label: t("workspace"), icon: Layers },
+          { id: "global", label: t("global"), icon: Globe },
+        ]}
+      />
+      <form className="grid gap-5" noValidate onSubmit={onSubmit}>
+        <ConfigSection
           icon={Cloud}
           title={t("providerPresets")}
           subtitle={t(
@@ -272,12 +304,13 @@ function SettingsForm({
               ? "workspaceInheritance"
               : "globalInheritance",
           )}
-        />
-        <CardBody className="flex flex-wrap gap-2">
+          className="flex flex-wrap gap-2"
+        >
           {presets.map((preset) => (
             <Button
-              key={preset.provider}
+              key={preset.label}
               icon={preset.icon}
+              disabled={locked}
               onClick={() =>
                 setDraft((current) => ({
                   ...current,
@@ -291,64 +324,67 @@ function SettingsForm({
               {preset.label}
             </Button>
           ))}
-        </CardBody>
-      </Card>
-      <Card>
-        <CardHeader icon={SlidersHorizontal} title={t("memorizerSettings")} />
-        <CardBody className="grid gap-5">
+        </ConfigSection>
+        <ConfigSection icon={SlidersHorizontal} title={t("memorizerSettings")}>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <div className="console-field">
-              <span>{t("memoryEnabled")}</span>
+            {field("enabled", t("memoryEnabled"), (props) => (
               <div className="flex min-h-9 flex-wrap items-center gap-2">
-                <Button
+                <button
+                  {...props}
+                  type="button"
                   role="switch"
-                  aria-label={t("memoryEnabled")}
                   aria-checked={enabled}
+                  className="ui-switch"
                   onClick={() => set("enabled", String(!enabled))}
                 >
+                  <span className="ui-switch-thumb" aria-hidden />
+                </button>
+                <span className="text-muted" aria-hidden>
                   {t(enabled ? "enabled" : "disabled")}
-                </Button>
+                </span>
                 {enabledOverride ? (
                   <Button
                     variant="ghost"
                     size="sm"
+                    disabled={locked}
                     onClick={() => set("enabled", "")}
                   >
-                    {t("inherit")}
+                    {t("resetToInherit")}
                   </Button>
                 ) : (
                   <Badge>{t("inherit")}</Badge>
                 )}
               </div>
-            </div>
-            {field(
-              "memorizerProvider",
-              t("provider"),
-              <select
+            ))}
+            {field("memorizerProvider", t("provider"), (props) => (
+              <Select
+                {...props}
                 value={value("memorizerProvider")}
-                onChange={(event) =>
-                  set("memorizerProvider", event.target.value)
-                }
-              >
-                <option value="">{t("inherit")}</option>
-                {providers.map((provider) => (
-                  <option key={provider} value={provider}>
-                    {provider}
-                  </option>
-                ))}
-              </select>,
-            )}
+                onChange={(provider) => set("memorizerProvider", provider)}
+                options={[
+                  { value: "", label: t("inherit") },
+                  ...Providers.map((provider) => ({
+                    value: provider,
+                    label: provider,
+                  })),
+                ]}
+              />
+            ))}
             {textFields.map((key) =>
               field(
                 key,
                 t(key === "memorizerModel" ? "model" : key),
-                <input
-                  autoComplete="off"
-                  type={key === "baseUrl" ? "url" : "text"}
-                  value={value(key)}
-                  placeholder={t("inherit")}
-                  onChange={(event) => set(key, event.target.value)}
-                />,
+                (props) => (
+                  <input
+                    {...props}
+                    autoComplete="off"
+                    type="text"
+                    inputMode={key === "baseUrl" ? "url" : undefined}
+                    value={value(key)}
+                    placeholder={t("inherit")}
+                    onChange={(event) => set(key, event.target.value)}
+                  />
+                ),
               ),
             )}
           </div>
@@ -361,131 +397,131 @@ function SettingsForm({
             </div>
             <Tabs<Effort>
               label={t("reasoningEffort")}
+              disabled={locked}
               value={
-                effortIds.find((item) => item === value("reasoningEffort")) ??
-                ""
+                Efforts.find((item) => item === value("reasoningEffort")) ?? ""
               }
               onChange={(next) => set("reasoningEffort", next)}
               items={[
                 { id: "", label: t("inherit") },
-                ...efforts.map(({ id, icon }) => ({ id, label: t(id), icon })),
+                ...Efforts.map((id) => ({
+                  id,
+                  label: t(id),
+                  icon: effortIcons[id],
+                })),
               ]}
             />
             <p className="text-sm text-muted">{t("reasoningHint")}</p>
           </div>
-        </CardBody>
-      </Card>
-      <Card>
-        <CardHeader icon={KeyRound} title={t("credentials")} />
-        <CardBody className="grid gap-3">
-          {field(
-            "apiKey",
-            t("apiKey"),
+        </ConfigSection>
+        <ConfigSection icon={KeyRound} title={t("credentials")}>
+          {field("apiKey", t("apiKey"), (props) => (
             <input
+              {...props}
               type="password"
               autoComplete="new-password"
               value={value("apiKey")}
-              disabled={clearApiKey}
+              disabled={clearApiKey || locked}
               placeholder={
                 saved.apiKeyPreview ??
                 config.effective.apiKeyPreview ??
                 t("noApiKey")
               }
               onChange={(event) => set("apiKey", event.target.value)}
-            />,
-          )}
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={clearApiKey}
-              disabled={!saved.hasApiKey}
-              onChange={(event) => setClearApiKey(event.target.checked)}
             />
-            {t("clearApiKey")}
-          </label>
-        </CardBody>
-      </Card>
-      <details className="console-advanced">
-        <summary className="console-summary">
-          <Database size={16} aria-hidden />
-          {t("advanced")}
-        </summary>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {field(
-            "memoryScope",
-            t("memoryScope"),
-            <select
-              value={value("memoryScope")}
-              onChange={(event) => set("memoryScope", event.target.value)}
+          ))}
+          <div className="flex items-center gap-2 text-sm">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={clearApiKey}
+              id={clearApiKeyId}
+              className="ui-switch"
+              disabled={!saved.hasApiKey || locked}
+              onClick={() => setClearApiKey((current) => !current)}
             >
-              <option value="">{t("inherit")}</option>
-              {memoryScopes.map((item) => (
-                <option key={item} value={item}>
-                  {t(item)}
-                </option>
-              ))}
-            </select>,
-          )}
-          {numbers.map((key) =>
-            field(
-              key,
-              t(key),
-              <input
-                type="number"
-                min={key === "maxVerificationRetries" ? 0 : 1}
-                step={1}
-                value={value(key)}
-                placeholder={t("inherit")}
-                onChange={(event) => set(key, event.target.value)}
-              />,
-            ),
-          )}
-        </div>
-      </details>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="submit"
-          value="save"
-          icon={Save}
-          variant="primary"
-          disabled={pending !== undefined}
-          loading={pending === "save"}
-        >
-          {t("saveSettings")}
-        </Button>
-        <Button
-          type="submit"
-          value="test"
-          icon={FlaskConical}
-          disabled={pending !== undefined}
-          loading={pending === "test"}
-        >
-          {t("testConnection")}
-        </Button>
-      </div>
-      {error && (
-        <p role="alert" className="text-sm text-danger">
-          {error}
-        </p>
-      )}
-      {result && (
-        <Card>
-          <CardHeader
+              <span className="ui-switch-thumb" aria-hidden />
+            </button>
+            <label htmlFor={clearApiKeyId} className="cursor-pointer">
+              {t("clearApiKey")}
+            </label>
+          </div>
+        </ConfigSection>
+        <details className="console-advanced">
+          <summary className="console-summary">
+            <Database size={16} aria-hidden />
+            {t("advanced")}
+          </summary>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {field("memoryScope", t("memoryScope"), (props) => (
+              <Select
+                {...props}
+                value={value("memoryScope")}
+                onChange={(next) => set("memoryScope", next)}
+                options={[
+                  { value: "", label: t("inherit") },
+                  ...MemoryScopes.map((item) => ({
+                    value: item,
+                    label: t(item),
+                  })),
+                ]}
+              />
+            ))}
+            {numbers.map((key) =>
+              field(key, t(key), (props) => (
+                <input
+                  {...props}
+                  type="text"
+                  inputMode="numeric"
+                  value={value(key)}
+                  placeholder={t("inherit")}
+                  onChange={(event) => set(key, event.target.value)}
+                />
+              )),
+            )}
+          </div>
+        </details>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="submit"
+            icon={Save}
+            variant="primary"
+            disabled={locked}
+            loading={pending === "save"}
+          >
+            {t("saveSettings")}
+          </Button>
+          <Button
+            type="button"
             icon={FlaskConical}
-            title={t(result.ok ? "connectionOk" : "connectionFailed")}
-            action={
-              <Badge tone={result.ok ? "active" : "contradicted"}>
-                {Math.round(result.latencyMs)} ms
-              </Badge>
-            }
-          />
-          <CardBody>
-            <p role="status" className="wrap-anywhere text-sm text-muted">
-              {result.message}
-            </p>
-          </CardBody>
-        </Card>
-      )}
-    </form>
+            disabled={locked}
+            loading={pending === "test"}
+            onClick={() => void submit("test")}
+          >
+            {t("testConnection")}
+          </Button>
+        </div>
+        {error && <Alert>{error}</Alert>}
+        {result && (
+          <Card>
+            <CardHeader
+              icon={FlaskConical}
+              title={t(result.ok ? "connectionOk" : "connectionFailed")}
+              subtitle={`${result.provider} · ${result.model}`}
+              action={
+                <Badge tone={result.ok ? "success" : "danger"}>
+                  {Math.round(result.latencyMs)} {t("milliseconds")}
+                </Badge>
+              }
+            />
+            <CardBody>
+              <p role="status" className="wrap-anywhere text-sm text-muted">
+                {localizeConnectionMessage(result.message, t, locale)}
+              </p>
+            </CardBody>
+          </Card>
+        )}
+      </form>
+    </>
   );
 }

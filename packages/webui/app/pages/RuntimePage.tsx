@@ -1,14 +1,15 @@
-import { Activity, Braces, ListTree, RefreshCw, Route } from "lucide-react";
-import { CursorProgress } from "@/app/components/arm/CursorProgress";
-import { DiagnosticsBanner } from "@/app/components/arm/DiagnosticsBanner";
-import { Badge, OutcomeBadge } from "@/app/components/ui/Badge";
-import { Button } from "@/app/components/ui/Button";
-import { Card, CardBody, CardHeader } from "@/app/components/ui/Card";
-import { type DataColumn, DataTable } from "@/app/components/ui/DataTable";
-import { EmptyState } from "@/app/components/ui/EmptyState";
-import { useI18n } from "@/app/lib/i18n";
-import type { StatusResponse, TelemetryRecord } from "@/app/lib/types";
-import type { RuntimeActions } from "./OverviewPage";
+import { Activity, Braces, ListTree, Route } from "lucide-react";
+import type { StatusResponse, TelemetryRecord } from "@/contracts";
+import { CursorProgress } from "../components/arm/CursorProgress";
+import { DiagnosticsBanner } from "../components/arm/DiagnosticsBanner";
+import { OutcomeBadge } from "../components/arm/StatusBadges";
+import { Badge } from "../components/ui/Badge";
+import { Card, CardBody, CardHeader } from "../components/ui/Card";
+import { type DataColumn, DataTable } from "../components/ui/DataTable";
+import { EmptyState } from "../components/ui/EmptyState";
+import { formatDate, formatNumber } from "../lib/format";
+import { useI18n } from "../lib/i18n";
+import type { RuntimeActions } from "../lib/ui-types";
 
 const latency = (row: TelemetryRecord) =>
   row.event === "batch"
@@ -21,21 +22,14 @@ export function RuntimePage({
   status,
   records,
   actions,
-  onRefresh,
-  refreshing,
 }: {
   status: StatusResponse | undefined;
   records: readonly TelemetryRecord[];
   actions: RuntimeActions;
-  onRefresh: () => void;
-  refreshing: boolean;
 }) {
   const { t, locale } = useI18n();
-  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
-  const date = new Intl.DateTimeFormat(locale, {
-    dateStyle: "short",
-    timeStyle: "medium",
-  });
+  const number = (value: number) =>
+    formatNumber(value, locale, { maximumFractionDigits: 1 });
   const textSort =
     (get: (row: TelemetryRecord) => string | undefined) =>
     (a: TelemetryRecord, b: TelemetryRecord) =>
@@ -46,7 +40,10 @@ export function RuntimePage({
       label: t("timestamp"),
       render: (row) => (
         <time dateTime={row.timestamp}>
-          {date.format(new Date(row.timestamp))}
+          {formatDate(row.timestamp, locale, {
+            dateStyle: "short",
+            timeStyle: "medium",
+          })}
         </time>
       ),
       compare: textSort((row) => row.timestamp),
@@ -76,7 +73,7 @@ export function RuntimePage({
     {
       id: "latency",
       label: t("latencyMs"),
-      render: (row) => number.format(latency(row)),
+      render: (row) => number(latency(row)),
       compare: (a, b) => latency(a) - latency(b),
     },
     {
@@ -98,8 +95,7 @@ export function RuntimePage({
       label: t("totalTokens"),
       render: (row) => (
         <span title={t("tokenOrder")}>
-          {number.format(tokenCount(row))} /{" "}
-          {number.format(row.tokens.reasoning)}
+          {number(tokenCount(row))} / {number(row.tokens.reasoning)}
         </span>
       ),
       compare: (a, b) => tokenCount(a) - tokenCount(b),
@@ -107,7 +103,7 @@ export function RuntimePage({
     {
       id: "lag",
       label: t("lag"),
-      render: (row) => row.lineLag ?? "–",
+      render: (row) => (row.lineLag === undefined ? "–" : number(row.lineLag)),
       compare: (a, b) => (a.lineLag ?? -1) - (b.lineLag ?? -1),
     },
     {
@@ -122,16 +118,8 @@ export function RuntimePage({
     },
   ];
   const cursors = Object.entries(status?.cursors ?? {});
-  const rowIds = new Map(
-    records.map((record, index) => [record, String(index)]),
-  );
   return (
     <>
-      <div className="flex justify-end">
-        <Button icon={RefreshCw} loading={refreshing} onClick={onRefresh}>
-          {t("refresh")}
-        </Button>
-      </div>
       {status && <DiagnosticsBanner status={status} {...actions} />}
       <section className="grid gap-3" aria-label={t("trajectoryCursors")}>
         <h2 className="console-section-title">
@@ -157,12 +145,18 @@ export function RuntimePage({
           <Activity size={19} aria-hidden />
           {t("batchTelemetry")} <Badge>{records.length}</Badge>
         </h2>
-        <DataTable
-          columns={columns}
-          rows={records.toReversed()}
-          rowKey={(row) => rowIds.get(row) ?? row.timestamp}
-          empty={<EmptyState icon={Activity} title={t("noTelemetry")} />}
-        />
+        <Card>
+          <CardBody>
+            <DataTable
+              columns={columns}
+              rows={records.toReversed()}
+              rowKey={(row, index) =>
+                `${row.sourceId}:${row.timestamp}:${index}`
+              }
+              empty={<EmptyState icon={Activity} title={t("noTelemetry")} />}
+            />
+          </CardBody>
+        </Card>
       </section>
       {status && (
         <Card>

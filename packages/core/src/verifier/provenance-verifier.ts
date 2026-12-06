@@ -1,4 +1,3 @@
-import { structuredPatch } from "diff";
 import { z } from "zod";
 import type { NativeTrajectoryReader } from "@/trajectory/native-reader";
 import type {
@@ -7,10 +6,11 @@ import type {
   VerificationResult,
 } from "@/types/domain";
 import {
+  compareArchiveFilenames,
+  localizeActiveMemoryLinks,
   type MemoryBlock,
   normalizeSemanticText,
   type ParsedMemoryDocument,
-  parseMemoryDocument,
 } from "@/vault/memory-document";
 import type { MemorySnapshot, ObsidianVault } from "@/vault/obsidian-vault";
 
@@ -22,6 +22,7 @@ const frontmatterSchema = z.strictObject({
   trajectory: z.union([z.string().min(1), z.array(z.string().min(1))]),
 });
 const anchorLink = /^(?:([^#]+))?#(\^[es]\d+)$/u;
+const blockId = /^[es][1-9]\d*$/u;
 const conflictMarker = /^(?:<{7}|={7}|>{7})(?:\s|$)/mu;
 
 interface ParsedFile {
@@ -50,31 +51,33 @@ function error(
   };
 }
 
-function collectFiles(snapshot: MemorySnapshot): ParsedFile[] {
+function collectFiles(
+  vault: ObsidianVault,
+  snapshot: MemorySnapshot,
+  previous: readonly ParsedFile[] = [],
+): ParsedFile[] {
+  const cached = new Map(previous.map((file) => [file.name, file]));
   const archives = Object.entries(snapshot.archives)
     .map(([name, content]) => ({ name, content }))
-    .sort(
-      (left, right) =>
-        Number(left.name.match(/\d+/u)?.[0] ?? 0) -
-        Number(right.name.match(/\d+/u)?.[0] ?? 0),
-    );
+    .sort((left, right) => compareArchiveFilenames(left.name, right.name));
   if (snapshot.createdArchive)
     archives.push({
       name: snapshot.createdArchive.filename,
       content: snapshot.createdArchive.content,
     });
   return [
-    ...archives.map(({ name, content }) => ({
-      name,
-      content,
-      document: parseMemoryDocument(content),
-    })),
-    {
-      name: "memories.md",
-      content: snapshot.activeContent,
-      document: parseMemoryDocument(snapshot.activeContent),
-    },
-  ];
+    ...archives,
+    { name: "memories.md", content: snapshot.activeContent },
+  ].map(({ name, content }) => {
+    const prior = cached.get(name);
+    return prior?.content === content
+      ? prior
+      : {
+          name,
+          content,
+          document: vault.parse(content, name),
+        };
+  });
 }
 
 function maximumId(files: readonly ParsedFile[], prefix: "e" | "s"): number {
@@ -101,10 +104,13 @@ function sameProvenance(before: MemoryBlock, after: MemoryBlock): boolean {
   const links = (block: MemoryBlock) =>
     block.wikilinks
       .map((link) => {
-        const target = link.target.split("|", 1)[0] ?? link.target;
+        const target = (link.target.split("|", 1)[0] ?? link.target).trim();
         return {
           embed: link.embed,
-          target: target.replace(/^(?:memories_\d+)?(#\^e\d+)$/u, "$1"),
+          target: target.replace(
+            /^memories(?:_\d+)?(?:\.md)?(#\^[es]\d+)$/u,
+            "$1",
+          ),
         };
       })
       .filter(({ target }) => !/^#\^s\d+$/u.test(target))
@@ -158,7 +164,7 @@ function sameDocumentBlocks(
       return (
         candidate !== undefined &&
         block.id === candidate.id &&
-        block.text === candidate.text &&
+        localizeActiveMemoryLinks(block.text) === candidate.text &&
         block.status === candidate.status
       );
     });
@@ -174,8 +180,10 @@ export class ProvenanceVerifier {
   async verify(
     committedSnapshot: MemorySnapshot,
     stagedSnapshot: MemorySnapshot,
-    readers: readonly NativeTrajectoryReader[],
+    readers: readonly NativeTrajectoryReader[] = [],
+    options?: { mode?: "diff" | "snapshot" },
   ): Promise<VerificationResult> {
+    const snapshotMode = options?.mode === "snapshot";
     const errors: VerificationError[] = [];
     const add = (item: VerificationError) => {
       if (
@@ -191,8 +199,11 @@ export class ProvenanceVerifier {
     let committedFiles: ParsedFile[];
     let stagedFiles: ParsedFile[];
     try {
-      committedFiles = collectFiles(committedSnapshot);
-      stagedFiles = collectFiles(stagedSnapshot);
+      committedFiles = collectFiles(this.vault, committedSnapshot);
+      stagedFiles =
+        stagedSnapshot === committedSnapshot
+          ? committedFiles
+          : collectFiles(this.vault, stagedSnapshot, committedFiles);
     } catch (cause) {
       add(
         error(
@@ -232,7 +243,7 @@ export class ProvenanceVerifier {
       stagedFiles,
       add,
     );
-    const changedBlockIds = this.validateBlocksAndImmutability(
+    this.validateBlocksAndImmutability(
       stagedSnapshot,
       committedFiles,
       stagedFiles,
@@ -241,14 +252,15 @@ export class ProvenanceVerifier {
       committedBlocks,
       committedCounts,
       previousById,
+      snapshotMode,
       add,
     );
     await this.validateReferencesAndGrounding(
       stagedSnapshot,
       stagedBlocks,
       previousById,
-      changedBlockIds,
       readers,
+      snapshotMode,
       add,
     );
     if (errors.length > 0) return { valid: false, errors };
@@ -277,11 +289,15 @@ export class ProvenanceVerifier {
     const stagedMeta = frontmatterSchema.safeParse(
       stagedActive.document.frontmatter,
     );
+    const archive = stagedSnapshot.createdArchive;
     if (
       !committedMeta.success ||
       !stagedMeta.success ||
       stagedMeta.data.status !== "active" ||
-      stagedMeta.data.version !== committedMeta.data.version
+      stagedMeta.data.version !== committedMeta.data.version ||
+      (!archive &&
+        committedMeta.data.prev !== undefined &&
+        stagedMeta.data.prev !== committedMeta.data.prev)
     )
       add(
         error(
@@ -290,27 +306,6 @@ export class ProvenanceVerifier {
           "memories.md",
         ),
       );
-    if (stagedMeta.success && stagedMeta.data.prev !== undefined) {
-      const previous = stagedMeta.data.prev.match(/^\[\[(.+)\]\]$/u)?.[1];
-      const stagedArchive = stagedSnapshot.createdArchive?.filename.replace(
-        /\.md$/u,
-        "",
-      );
-      const exists =
-        previous !== undefined &&
-        (previous === stagedArchive ||
-          Object.keys(stagedSnapshot.archives).some(
-            (name) => name.replace(/\.md$/u, "") === previous,
-          ));
-      if (!exists)
-        add(
-          error(
-            "INVALID_FRONTMATTER",
-            "prev does not identify an existing archive",
-            "memories.md",
-          ),
-        );
-    }
     for (const [filename, content] of Object.entries(
       committedSnapshot.archives,
     )) {
@@ -333,10 +328,12 @@ export class ProvenanceVerifier {
           ),
         );
     }
-    for (const file of stagedFiles) {
-      if (file.name === "memories.md") continue;
+    for (const [index, file] of stagedFiles.entries()) {
       const metadata = frontmatterSchema.safeParse(file.document.frontmatter);
-      if (!metadata.success || metadata.data.status !== "archived")
+      if (
+        file.name !== "memories.md" &&
+        (!metadata.success || metadata.data.status !== "archived")
+      )
         add(
           error(
             "INVALID_FRONTMATTER",
@@ -344,38 +341,41 @@ export class ProvenanceVerifier {
             file.name,
           ),
         );
-    }
-    if (stagedSnapshot.createdArchive) {
-      const created = stagedFiles.find(
-        (file) => file.name === stagedSnapshot.createdArchive?.filename,
-      );
-      const metadata =
-        created && frontmatterSchema.safeParse(created.document.frontmatter);
-      if (!created || !metadata?.success || metadata.data.status !== "archived")
+      const previous = stagedFiles[index - 1];
+      const expectedPrev =
+        previous && `[[${previous.name.replace(/\.md$/u, "")}]]`;
+      if (metadata.success && metadata.data.prev !== expectedPrev)
         add(
           error(
             "INVALID_FRONTMATTER",
-            "A staged archive must have valid archived frontmatter",
-            stagedSnapshot.createdArchive.filename,
+            "prev must reference the preceding archive in the ordered memory files",
+            file.name,
           ),
         );
-      if (stagedSnapshot.createdArchive.filename in committedSnapshot.archives)
+    }
+    if (archive) {
+      const created = stagedFiles.find(
+        (file) => file.name === archive.filename,
+      );
+      if (archive.filename in committedSnapshot.archives)
         add(
           error(
             "ARCHIVE_IMMUTABLE",
             "A staged archive would overwrite a committed archive",
-            stagedSnapshot.createdArchive.filename,
+            archive.filename,
           ),
         );
       if (
         created &&
-        !sameDocumentBlocks(committedActive.document, created.document)
+        (created.document.frontmatter.prev !==
+          committedActive.document.frontmatter.prev ||
+          !sameDocumentBlocks(committedActive.document, created.document))
       )
         add(
           error(
             "ARCHIVE_IMMUTABLE",
-            "A staged archive must preserve all committed active blocks",
-            stagedSnapshot.createdArchive.filename,
+            "A staged archive must preserve the committed blocks and prev link",
+            archive.filename,
           ),
         );
     }
@@ -390,38 +390,50 @@ export class ProvenanceVerifier {
     committedBlocks: readonly BlockEntry[],
     committedCounts: ReadonlyMap<string, number>,
     previousById: ReadonlyMap<string, MemoryBlock>,
+    snapshotMode: boolean,
     add: (item: VerificationError) => void,
-  ): Set<string> {
+  ): void {
     const rollover = stagedSnapshot.createdArchive !== undefined;
-    const changedBlockIds = new Set<string>();
-    const patch = structuredPatch(
-      "memories.md",
-      "memories.md",
-      committedActive.content,
-      stagedSnapshot.activeContent,
+    const byFileAndId = new Map(
+      stagedBlocks.map((entry) => [
+        JSON.stringify([entry.file.name, entry.block.id]),
+        entry,
+      ]),
     );
-    for (const hunk of patch.hunks) {
-      for (const line of hunk.lines) {
-        const anchor = line.startsWith("+")
-          ? line.match(/^\+.*\^([es][1-9]\d*)\s*$/u)
-          : undefined;
-        if (anchor?.[1]) changedBlockIds.add(anchor[1]);
-      }
-    }
     const stagedCounts = blockCounts(stagedBlocks);
-    const activeSemanticCounts = blockCounts(
-      stagedBlocks.filter(({ file }) => file.name === "memories.md"),
+    const perFileCounts = new Map<ParsedFile, Map<string, number>>();
+    const precedingFile = new Map(
+      stagedFiles.map((file, index) => [file, stagedFiles[index - 1]]),
     );
     const previouslyActive = new Set(
       committedActive.document.semantics
         .filter((block) => block.status === "active")
         .map(({ id }) => id),
     );
-    const maxE = maximumId(committedFiles, "e");
-    const maxS = maximumId(committedFiles, "s");
+    if (rollover)
+      for (const id of previouslyActive)
+        if (!byFileAndId.has(JSON.stringify(["memories.md", id])))
+          add(
+            error(
+              "SEMANTIC_DELETION_FORBIDDEN",
+              "An active Semantic block must carry forward on rollover",
+              "memories.md",
+              id,
+            ),
+          );
+    const maxE = snapshotMode ? 0 : maximumId(committedFiles, "e");
+    const maxS = snapshotMode ? 0 : maximumId(committedFiles, "s");
     const newE: number[] = [];
     const newS: number[] = [];
+    const seen = new Map<string, BlockEntry>();
     for (const { file, block, section } of stagedBlocks) {
+      let fileCounts = perFileCounts.get(file);
+      if (!fileCounts) {
+        fileCounts = new Map();
+        perFileCounts.set(file, fileCounts);
+      }
+      const fileCount = (fileCounts.get(block.id) ?? 0) + 1;
+      fileCounts.set(block.id, fileCount);
       const old = previousById.get(block.id);
       const oldCount = committedCounts.get(block.id) ?? 0;
       const count = stagedCounts.get(block.id) ?? 0;
@@ -432,7 +444,22 @@ export class ProvenanceVerifier {
               oldCount + Number(rollover && previouslyActive.has(block.id)),
             )
           : 1;
-      if (count > maxCount || (activeSemanticCounts.get(block.id) ?? 0) > 1)
+      const previous = seen.get(block.id);
+      const inherited =
+        previous !== undefined &&
+        section === "semantic" &&
+        previous.file === precedingFile.get(file) &&
+        previous.block.status === "active" &&
+        file.document.frontmatter.prev ===
+          `[[${previous.file.name.replace(/\.md$/u, "")}]]` &&
+        sameProvenance(previous.block, block) &&
+        normalizeSemanticText(previous.block.text) ===
+          normalizeSemanticText(block.text);
+      if (
+        fileCount > 1 ||
+        (!snapshotMode && count > maxCount) ||
+        (snapshotMode && previous !== undefined && !inherited)
+      )
         add(
           error(
             "DUPLICATE_BLOCK_ID",
@@ -441,10 +468,27 @@ export class ProvenanceVerifier {
             block.id,
           ),
         );
-      if (old === undefined) {
+      if (snapshotMode) {
+        if (!blockId.test(block.id))
+          add(
+            error(
+              "MALFORMED_SECTION_STRUCTURE",
+              "Invalid block ID",
+              file.name,
+              block.id,
+            ),
+          );
+        seen.set(block.id, { file, block, section });
+      } else if (old === undefined) {
         const number = Number(block.id.slice(1));
         (section === "episodic" ? newE : newS).push(number);
-      } else if (section === "episodic" && block.text !== old.text) {
+      } else if (
+        section === "episodic" &&
+        block.text !==
+          (file.name === stagedSnapshot.createdArchive?.filename
+            ? localizeActiveMemoryLinks(old.text)
+            : old.text)
+      ) {
         add(
           error(
             "EPISODIC_MUTATION_FORBIDDEN",
@@ -485,16 +529,14 @@ export class ProvenanceVerifier {
         rollover && file.name === "memories.md"
           ? stagedSnapshot.createdArchive?.filename
           : file.name;
-      const section = block.id.startsWith("e") ? "episodic" : "semantic";
-      const found = stagedBlocks.find(
-        (entry) =>
-          entry.file.name === targetFile &&
-          entry.section === section &&
-          entry.block.id === block.id,
-      );
+      const found = byFileAndId.get(JSON.stringify([targetFile, block.id]));
+      const expectedText =
+        rollover && file.name === "memories.md"
+          ? localizeActiveMemoryLinks(block.text)
+          : block.text;
       if (
         block.id.startsWith("e") &&
-        (!found || found.block.text !== block.text)
+        (!found || found.block.text !== expectedText)
       )
         add(
           error(
@@ -557,29 +599,36 @@ export class ProvenanceVerifier {
           error("MALFORMED_SECTION_STRUCTURE", reasons.join("; "), file.name),
         );
     }
-    return changedBlockIds;
   }
 
   private async validateReferencesAndGrounding(
     stagedSnapshot: MemorySnapshot,
     stagedBlocks: readonly BlockEntry[],
     previousById: ReadonlyMap<string, MemoryBlock>,
-    changedBlockIds: ReadonlySet<string>,
     readers: readonly NativeTrajectoryReader[],
+    snapshotMode: boolean,
     add: (item: VerificationError) => void,
   ): Promise<void> {
     const readerBySource = new Map(
       readers.map((reader) => [reader.sourceId, reader]),
     );
+    const resolveAsset = this.vault.assetResolver(
+      stagedSnapshot.createdArchive,
+    );
+    const anchors = new Set(
+      stagedBlocks.map(({ file, block }) =>
+        JSON.stringify([file.name.replace(/\.md$/u, ""), block.id]),
+      ),
+    );
     for (const { file, block } of stagedBlocks) {
       const previous = previousById.get(block.id);
       const frozen = file.name !== "memories.md";
+      // 快照模式重新校验活动条目，轨迹范围校验依赖可用的 reader。
       const referencesAlreadyValidated =
+        !snapshotMode &&
         previous !== undefined &&
-        normalizeSemanticText(previous.text) ===
-          normalizeSemanticText(block.text) &&
-        sameProvenance(previous, block) &&
-        !changedBlockIds.has(block.id);
+        (previous.text === block.text ||
+          (block.id.startsWith("s") && sameProvenance(previous, block)));
       if (block.id.startsWith("e") && block.trajectoryRefs.length === 0)
         add(
           error(
@@ -589,48 +638,60 @@ export class ProvenanceVerifier {
             block.id,
           ),
         );
-      if (!frozen && !referencesAlreadyValidated) {
-        for (const ref of block.trajectoryRefs) {
-          const reader = readerBySource.get(ref.source);
-          if (!reader) {
-            const available = readers.map((item) => item.sourceId).join(", ");
-            add(
-              error(
-                "MISSING_TRAJECTORY_REF",
-                `No trajectory reader is registered for ${ref.source}${available ? ` (use exact registered source ID: ${available})` : ""}`,
-                file.name,
-                block.id,
-              ),
-            );
-            continue;
-          }
-          const result = await reader.validateRef({
-            source: ref.source,
-            startUnit: ref.startUnit,
-            ...(ref.endUnit === undefined ? {} : { endUnit: ref.endUnit }),
-          });
-          if (!result.valid)
-            add(
-              error(
-                "BROKEN_TRAJECTORY_REF",
-                result.reason ?? "Trajectory reference is invalid",
-                file.name,
-                block.id,
-              ),
-            );
+      for (const ref of block.trajectoryRefs) {
+        if (
+          !Number.isSafeInteger(ref.startUnit) ||
+          ref.startUnit < 1 ||
+          (ref.endUnit !== undefined &&
+            (!Number.isSafeInteger(ref.endUnit) || ref.endUnit < ref.startUnit))
+        ) {
+          add(
+            error(
+              "BROKEN_TRAJECTORY_REF",
+              "Trajectory reference has an invalid unit range",
+              file.name,
+              block.id,
+            ),
+          );
+          continue;
         }
+        if (frozen || referencesAlreadyValidated) continue;
+        const reader = readerBySource.get(ref.source);
+        if (!reader) {
+          if (snapshotMode) continue;
+          const available = readers.map((item) => item.sourceId).join(", ");
+          add(
+            error(
+              "MISSING_TRAJECTORY_REF",
+              `No trajectory reader is registered for ${ref.source}${available ? ` (use exact registered source ID: ${available})` : ""}`,
+              file.name,
+              block.id,
+            ),
+          );
+          continue;
+        }
+        const result = await reader.validateRef({
+          source: ref.source,
+          startUnit: ref.startUnit,
+          ...(ref.endUnit === undefined ? {} : { endUnit: ref.endUnit }),
+        });
+        if (!result.valid)
+          add(
+            error(
+              "BROKEN_TRAJECTORY_REF",
+              result.reason ?? "Trajectory reference is invalid",
+              file.name,
+              block.id,
+            ),
+          );
       }
       for (const link of block.wikilinks) {
-        const target = link.target.split("|", 1)[0] ?? link.target;
+        const target = (link.target.split("|", 1)[0] ?? link.target).trim();
         const anchor = target.match(anchorLink);
         if (anchor) {
-          const fileTarget = anchor[1] ?? "";
-          const found = stagedBlocks.some(
-            ({ file: candidate, block: targetBlock }) =>
-              targetBlock.id === anchor[2]?.slice(1) &&
-              (!fileTarget ||
-                candidate.name.replace(/\.md$/u, "") ===
-                  fileTarget.replace(/\.md$/u, "")),
+          const fileTarget = (anchor[1] || file.name).replace(/\.md$/u, "");
+          const found = anchors.has(
+            JSON.stringify([fileTarget, anchor[2]?.slice(1)]),
           );
           if (!found)
             add(
@@ -663,25 +724,25 @@ export class ProvenanceVerifier {
         }
         if (frozen || referencesAlreadyValidated) continue;
         try {
-          await this.vault.resolveAsset(
-            link.target,
-            stagedSnapshot.createdArchive,
-          );
+          await resolveAsset(link.target);
         } catch (cause) {
           add(error("MISSING_ASSET_FILE", String(cause), file.name, block.id));
         }
       }
-      if (block.id.startsWith("s") && previous === undefined) {
+      if (
+        block.id.startsWith("s") &&
+        (snapshotMode ? !frozen : previous === undefined)
+      ) {
         const grounded =
           block.trajectoryRefs.length > 0 ||
           block.wikilinks.some((link) =>
-            /#\^e[1-9]\d*(?:\||$)/u.test(link.target),
+            /#\^e[1-9]\d*\s*(?:\||$)/u.test(link.target),
           );
         if (!grounded)
           add(
             error(
               "UNGROUNDED_SEMANTIC_ENTRY",
-              "A new Semantic block requires a validated trajectory or Episodic source",
+              "A Semantic block requires a trajectory citation or Episodic source",
               file.name,
               block.id,
             ),

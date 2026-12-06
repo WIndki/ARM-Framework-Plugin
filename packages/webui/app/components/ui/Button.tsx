@@ -3,7 +3,7 @@ import { Loader2 } from "lucide-react";
 import type { ComponentPropsWithoutRef } from "react";
 
 interface ButtonProps extends ComponentPropsWithoutRef<"button"> {
-  variant?: "primary" | "secondary" | "ghost" | "danger";
+  variant?: "primary" | "secondary" | "ghost";
   size?: "sm" | "md";
   icon?: LucideIcon;
   loading?: boolean;
@@ -24,7 +24,7 @@ export function Button({
     <button
       {...props}
       type={type}
-      className={"ui-button " + className}
+      className={`ui-button ${className}`}
       data-variant={variant}
       data-size={size}
       disabled={disabled || loading}

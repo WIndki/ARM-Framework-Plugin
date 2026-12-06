@@ -5,8 +5,42 @@ function extractContent(
   record: Record<string, unknown>,
   message?: Record<string, unknown>,
 ) {
+  const content =
+    message?.content ?? record.content ?? record.output ?? record.text;
+  if (!Array.isArray(content)) return normalizeMessageBlocks(content);
   return normalizeMessageBlocks(
-    message?.content ?? record.content ?? record.output ?? record.text,
+    content.map((item: unknown) => {
+      const block = asRecord(item);
+      if (block?.type === "tool-call") return { ...block, type: "tool_call" };
+      const attachment =
+        block?.type === "image" ? asRecord(block.attachment) : undefined;
+      if (!attachment) return item;
+      const { path, url, data, mediaType, id, name, attachmentId } = attachment;
+      if (typeof path === "string" && path)
+        return { type: "image", path, mimeType: mediaType };
+      if (typeof url === "string" && url)
+        return { type: "image", url, mimeType: mediaType };
+      if (
+        typeof data === "string" &&
+        data &&
+        typeof mediaType === "string" &&
+        mediaType
+      )
+        return {
+          type: "image",
+          source: { type: "base64", data, media_type: mediaType },
+        };
+      const identifier = [attachmentId, id].find(
+        (value) => typeof value === "string" && value,
+      );
+      const label = [name, identifier]
+        .filter((value) => typeof value === "string" && value)
+        .join(" · ");
+      return {
+        type: "text",
+        text: label ? `[Image attachment: ${label}]` : "[Image attachment]",
+      };
+    }),
   );
 }
 

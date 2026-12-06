@@ -1,5 +1,8 @@
 import { Buffer } from "node:buffer";
-import { createAnthropic } from "@ai-sdk/anthropic";
+import {
+  type AnthropicLanguageModelOptions,
+  createAnthropic,
+} from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import {
@@ -10,8 +13,9 @@ import {
   ToolLoopAgent,
   tool,
 } from "ai";
-import { z } from "zod";
-import { type ArmConfig, ArmConfigSchema } from "@/config/arm-config";
+import type { ArmConfig } from "@/config/arm-config";
+import { sanitizeErrorMessage } from "@/runtime/error-sanitize";
+import { TimeoutMsSchema } from "@/types/request";
 import { StagedMemoryOperationSchema } from "@/vault/staged-memory-transaction";
 import type { MemorizerRunInput, MemorizerRunner } from "./memorizer-runner";
 import { attachToolImages } from "./tool-images";
@@ -49,14 +53,20 @@ export function buildMemorizerProviderOptions(
       if (effort === "default") return undefined;
       if (effort === "none")
         return { anthropic: { thinking: { type: "disabled" } } };
+      const adaptive =
+        /^claude-(?:opus-4-[678]|sonnet-4-6|(?:opus|sonnet|haiku|fable|mythos)-5)(?:-|$)/u.test(
+          config.memorizerModel,
+        );
       return {
         anthropic: {
-          thinking: {
-            type: "enabled",
-            budgetTokens: anthropicThinkingBudgets[effort],
-          },
+          thinking: adaptive
+            ? { type: "adaptive" }
+            : {
+                type: "enabled",
+                budgetTokens: anthropicThinkingBudgets[effort],
+              },
           effort: effort === "minimal" ? "low" : effort,
-        },
+        } satisfies AnthropicLanguageModelOptions,
       };
     }
     case "openai-compatible":
@@ -70,7 +80,7 @@ export class AiSdkMemorizerRunner implements MemorizerRunner {
   private readonly config: ArmConfig;
 
   constructor(config: ArmConfig) {
-    this.config = ArmConfigSchema.parse(config);
+    this.config = config;
   }
 
   async testConnection(timeoutMs = 10_000): Promise<{
@@ -80,7 +90,7 @@ export class AiSdkMemorizerRunner implements MemorizerRunner {
     readonly latencyMs: number;
     readonly message: string;
   }> {
-    z.number().int().positive().max(60_000).parse(timeoutMs);
+    TimeoutMsSchema.max(60_000).parse(timeoutMs);
     const startedAt = performance.now();
     const provider = this.config.memorizerProvider;
     const model = this.config.memorizerModel;
@@ -101,12 +111,15 @@ export class AiSdkMemorizerRunner implements MemorizerRunner {
         latencyMs: Math.round(performance.now() - startedAt),
         message: `Missing API key in ${this.config.apiKeyEnv}`,
       };
-    const providerOptions = buildMemorizerProviderOptions(this.config);
+    const providerOptions = buildMemorizerProviderOptions({
+      ...this.config,
+      reasoningEffort: "none",
+    });
     try {
       await generateText({
         model: this.model(),
         prompt: "Reply with OK.",
-        maxOutputTokens: 8,
+        maxOutputTokens: 16,
         maxRetries: 0,
         ...(providerOptions !== undefined && { providerOptions }),
         abortSignal: AbortSignal.timeout(timeoutMs),
@@ -119,16 +132,12 @@ export class AiSdkMemorizerRunner implements MemorizerRunner {
         message: "Provider connection succeeded",
       };
     } catch (cause) {
-      const message =
-        cause instanceof Error && cause.name === "TimeoutError"
-          ? "Provider request timed out"
-          : "Provider request failed. Check provider settings and connectivity.";
       return {
         ok: false,
         provider,
         model,
         latencyMs: Math.round(performance.now() - startedAt),
-        message,
+        message: sanitizeErrorMessage(cause),
       };
     }
   }
@@ -137,8 +146,9 @@ export class AiSdkMemorizerRunner implements MemorizerRunner {
     const { apiKeyEnv, baseUrl, memorizerModel, memorizerProvider } =
       this.config;
     const apiKey = this.config.apiKey ?? process.env[apiKeyEnv];
+    if (!apiKey) throw new Error(`Missing API key in ${apiKeyEnv}`);
     const options = {
-      ...(apiKey !== undefined && { apiKey }),
+      apiKey,
       ...(baseUrl !== undefined && { baseURL: baseUrl }),
     };
     switch (memorizerProvider) {

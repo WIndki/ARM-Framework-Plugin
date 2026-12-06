@@ -1,13 +1,14 @@
 import { FileImage, GitFork, Hash } from "lucide-react";
-import { SemanticStatusBadge } from "@/app/components/ui/Badge";
-import { Button } from "@/app/components/ui/Button";
-import { Card, CardBody } from "@/app/components/ui/Card";
-import { CopyButton } from "@/app/components/ui/CopyButton";
-import { assetUrl } from "@/app/lib/api";
-import { useI18n } from "@/app/lib/i18n";
-import type { MemoryBlock, WorkspaceScope } from "@/app/lib/types";
-import type { AnchorHandler } from "./MarkdownPreview";
+import type { MemoryBlock, WorkspaceScope } from "@/contracts";
+import { isImageAssetTarget } from "@/memory-links";
+import { assetUrl } from "../../lib/api";
+import { useI18n } from "../../lib/i18n";
+import type { AnchorHandler } from "../../lib/ui-types";
+import { Button } from "../ui/Button";
+import { Card, CardBody } from "../ui/Card";
+import { CopyButton } from "../ui/CopyButton";
 import { MarkdownPreview } from "./MarkdownPreview";
+import { SemanticStatusBadge } from "./StatusBadges";
 
 export function MemoryBlockCard({
   block,
@@ -28,10 +29,7 @@ export function MemoryBlockCard({
   const images = [
     ...new Set(
       block.wikilinks
-        .filter(
-          ({ target, embed }) =>
-            embed && /\.(?:png|jpe?g|webp|gif)(?:[#|]|$)/iu.test(target),
-        )
+        .filter(({ target, embed }) => embed && isImageAssetTarget(target))
         .map(({ target }) => target),
     ),
   ];
@@ -62,6 +60,7 @@ export function MemoryBlockCard({
         </div>
         <MarkdownPreview
           text={block.text}
+          scope={scope}
           onAnchor={onAnchor}
           onCitation={onInspect}
           onAsset={onAsset}

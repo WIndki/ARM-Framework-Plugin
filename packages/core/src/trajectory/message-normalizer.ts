@@ -1,16 +1,50 @@
+import { Buffer } from "node:buffer";
 import type { MultimodalPart } from "@/types/domain";
-
-export type UnknownRecord = Record<string, unknown>;
-
-export function asRecord(value: unknown): UnknownRecord | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as UnknownRecord)
-    : undefined;
-}
+import { asRecord } from "@/types/domain";
+import type { JsonlLineNormalizer } from "./jsonl-reader";
 
 function jsonText(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value ?? "");
 }
+
+function nonempty(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function normalizeBase64Payload(payload: string): string | undefined {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(payload);
+  } catch (cause) {
+    if (cause instanceof URIError) return undefined;
+    throw cause;
+  }
+  const normalized = decoded.replace(/[\t\n\f\r ]+/gu, "");
+  if (
+    normalized &&
+    Buffer.from(normalized, "base64").toString("base64") === normalized
+  )
+    return normalized;
+  return undefined;
+}
+
+export const normalizeStandardMessageRecord: JsonlLineNormalizer = (value) => {
+  const record = asRecord(value);
+  if (!record) return null;
+  const message = asRecord(record.message) ?? record;
+  const role = message.role ?? record.role;
+  if (
+    role !== "user" &&
+    role !== "assistant" &&
+    role !== "tool" &&
+    role !== "system"
+  )
+    return null;
+  const parts = normalizeMessageBlocks(
+    message.content ?? message.text ?? record.content ?? record.text,
+  );
+  return parts.length ? { role, parts } : null;
+};
 
 export function normalizeMessageBlocks(value: unknown): MultimodalPart[] {
   if (typeof value === "string")
@@ -32,14 +66,26 @@ export function normalizeMessageBlocks(value: unknown): MultimodalPart[] {
     ) {
       const source = asRecord(block.source);
       const image = asRecord(block.image_url);
-      if (source?.type === "base64" && typeof source.data === "string") {
+      const data = nonempty(source?.data);
+      if (source?.type === "base64" && data) {
         parts.push({
           type: "image_base64",
-          data: source.data,
-          mimeType:
-            typeof source.media_type === "string"
-              ? source.media_type
-              : "image/png",
+          data,
+          mimeType: nonempty(source.media_type) ?? "image/png",
+        });
+        continue;
+      }
+      const url =
+        nonempty(image?.url) ??
+        nonempty(block.image_url) ??
+        nonempty(block.url);
+      const inline = url?.match(/^data:(image\/[\w.+-]+);base64,(.+)$/isu);
+      const decoded = inline?.[2] && normalizeBase64Payload(inline[2]);
+      if (inline?.[1] && decoded) {
+        parts.push({
+          type: "image_base64",
+          mimeType: inline[1].toLowerCase(),
+          data: decoded,
         });
         continue;
       }
@@ -50,33 +96,25 @@ export function normalizeMessageBlocks(value: unknown): MultimodalPart[] {
             ? block.image_path
             : typeof source?.path === "string"
               ? source.path
-              : typeof image?.url === "string"
-                ? image.url
-                : typeof block.image_url === "string"
-                  ? block.image_url
-                  : undefined;
+              : url;
+      const mimeType = nonempty(block.mimeType);
       if (target)
         parts.push({
           type: "image_path",
           path: target,
-          ...(typeof block.mimeType === "string"
-            ? { mimeType: block.mimeType }
-            : {}),
+          ...(mimeType && { mimeType }),
         });
     } else if (
       ["tool_use", "tool_call", "function_call", "custom_tool_call"].includes(
         String(block.type),
       )
     ) {
+      const callId = nonempty(block.id) ?? nonempty(block.call_id);
       parts.push({
         type: "tool_call",
-        name: typeof block.name === "string" ? block.name : "tool",
+        name: nonempty(block.name) ?? "tool",
         input: jsonText(block.input ?? block.arguments),
-        ...(typeof block.id === "string"
-          ? { callId: block.id }
-          : typeof block.call_id === "string"
-            ? { callId: block.call_id }
-            : {}),
+        ...(callId && { callId }),
       });
     } else if (
       [
@@ -85,18 +123,14 @@ export function normalizeMessageBlocks(value: unknown): MultimodalPart[] {
         "custom_tool_call_output",
       ].includes(String(block.type))
     ) {
+      const callId = nonempty(block.tool_use_id) ?? nonempty(block.call_id);
+      const isError = block.is_error ?? block.isError;
       parts.push({
         type: "tool_result",
-        name: typeof block.name === "string" ? block.name : "tool",
+        name: nonempty(block.name) ?? "tool",
         output: jsonText(block.output ?? block.content),
-        ...(typeof block.tool_use_id === "string"
-          ? { callId: block.tool_use_id }
-          : typeof block.call_id === "string"
-            ? { callId: block.call_id }
-            : {}),
-        ...(typeof block.is_error === "boolean"
-          ? { isError: block.is_error }
-          : {}),
+        ...(callId && { callId }),
+        ...(typeof isError === "boolean" && { isError }),
       });
     }
   }

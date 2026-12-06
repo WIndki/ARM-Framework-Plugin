@@ -3,9 +3,12 @@ dist/
 coverage/
 docs/
 .arm/.state/
+/.arm/memories.md
 .tmp/
 *.tsbuildinfo
 .env
 .env.local
 .DS_Store
 Thumbs.db
+__pycache__/
+*.pyc

@@ -44,12 +44,12 @@
 
     <!-- Superseded row -->
     <rect x="18" y="70" width="296" height="62" rx="8" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
-    <text x="30" y="94" class="mutedText" text-decoration="line-through">Old claim: Meeting is at 9:00 AM</text>
+    <text x="30" y="94" class="mutedText" text-decoration="line-through">Old claim: Top-left symbol is letter F</text>
     <text x="30" y="116" class="monoText" fill="#64748B">→ [[#^s2]] (superseded)   ^s1</text>
 
     <!-- Active row -->
     <rect x="18" y="146" width="296" height="72" rx="8" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.4" />
-    <text x="30" y="170" class="bodyText" fill="#065F46">Verified fact: Top-left symbol is</text>
+    <text x="30" y="170" class="bodyText" fill="#065F46">Active fact: Top-left symbol is</text>
     <text x="30" y="191" class="bodyText" fill="#065F46">mirrored E  (from [[#^e3]])</text>
     <text x="298" y="206" text-anchor="end" class="monoText" fill="#059669">^s2</text>
 
@@ -137,13 +137,13 @@
 
       <rect y="96" width="296" height="40" rx="8" fill="#FFFFFF" stroke="#CBD5E1" />
       <circle cx="18" cy="116" r="4.5" fill="#D97706" />
-      <text x="32" y="121" class="bodyText">Claude / OpenClaw</text>
+      <text x="32" y="121" class="bodyText">Claude Code</text>
       <text x="282" y="121" text-anchor="end" class="monoText" fill="#475569">transcript.jsonl</text>
 
-      <rect y="144" width="296" height="40" rx="8" fill="#FFFFFF" stroke="#CBD5E1" />
-      <circle cx="18" cy="164" r="4.5" fill="#6366F1" />
-      <text x="32" y="169" class="bodyText">Hermes</text>
-      <text x="282" y="169" text-anchor="end" class="monoText" fill="#475569">state.db#msg:14</text>
+      <rect y="144" width="296" height="40" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-dasharray="4 3" />
+      <circle cx="18" cy="164" r="4.5" fill="#94A3B8" />
+      <text x="32" y="169" class="mutedText">OpenClaw / Hermes</text>
+      <text x="282" y="169" text-anchor="end" class="badgeText" fill="#64748B">Coming Soon</text>
     </g>
 
     <!-- Zero Duplication Badge -->

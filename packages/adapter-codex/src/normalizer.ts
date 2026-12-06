@@ -9,44 +9,21 @@ function normalizeResponseItem(
 ): Omit<NormalizedTrajectoryEntry, "unit"> | null {
   const payload = asRecord(item.payload) ?? item;
   const role = payload.role;
-  const parts = normalizeMessageBlocks(payload.content);
   const type = payload.type;
-  if (type === "function_call" || type === "custom_tool_call") {
-    const name = typeof payload.name === "string" ? payload.name : "function";
-    const input =
-      typeof payload.input === "string"
-        ? payload.input
-        : typeof payload.arguments === "string"
-          ? payload.arguments
-          : JSON.stringify(payload.input ?? payload.arguments ?? {});
-    parts.push({
-      type: "tool_call",
-      name,
-      input,
-      ...(typeof payload.call_id === "string" && { callId: payload.call_id }),
-    });
-  }
-  if (type === "function_call_output" || type === "custom_tool_call_output") {
-    const output =
-      typeof payload.output === "string"
-        ? payload.output
-        : JSON.stringify(payload.output ?? "");
-    parts.push({
-      type: "tool_result",
-      name: typeof payload.name === "string" ? payload.name : "function",
-      output,
-      ...(typeof payload.call_id === "string" && { callId: payload.call_id }),
-    });
-  }
+  const toolResult =
+    type === "function_call_output" || type === "custom_tool_call_output";
+  const toolCall = type === "function_call" || type === "custom_tool_call";
+  const parts = normalizeMessageBlocks(
+    toolCall || toolResult ? [payload] : payload.content,
+  );
   if (parts.length === 0) return null;
-  const normalizedRole =
-    type === "function_call_output" || type === "custom_tool_call_output"
-      ? "tool"
-      : type === "function_call" || type === "custom_tool_call"
-        ? "assistant"
-        : role === "developer"
-          ? "system"
-          : role;
+  const normalizedRole = toolResult
+    ? "tool"
+    : toolCall
+      ? "assistant"
+      : role === "developer"
+        ? "system"
+        : role;
   if (
     normalizedRole !== "user" &&
     normalizedRole !== "assistant" &&

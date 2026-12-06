@@ -1,0 +1,215 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 620" width="1280" height="620" role="img" aria-label="ARM Asynchronous Reasoner-Memorizer Framework Architecture">
+  <defs>
+    <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#E2E8F0" />
+    </pattern>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#F8FAFC" />
+    </linearGradient>
+    <marker id="arrowSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B" />
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB" />
+    </marker>
+    <marker id="arrowEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669" />
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706" />
+    </marker>
+    <filter id="cardShadow" x="-4%" y="-5%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0F172A" flood-opacity="0.06" />
+    </filter>
+    <filter id="softShadow" x="-3%" y="-4%" width="106%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.04" />
+    </filter>
+    <style>
+      .title { font: 700 26px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #0F172A; }
+      .subtitle { font: 500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #475569; }
+      .colTitle { font: 700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #0F172A; }
+      .cardTitle { font: 700 14.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .cardDesc { font: 500 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #475569; }
+      .pillText { font: 600 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .monoText { font: 600 11.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .badgeLabel { font: 700 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; letter-spacing: 0.04em; }
+    </style>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1280" height="620" fill="url(#bgGrad)" />
+  <rect width="1280" height="620" fill="url(#dotGrid)" opacity="0.7" />
+
+  <!-- Header -->
+  <text x="640" y="44" text-anchor="middle" class="title">ARM · Asynchronous Reasoner–Memorizer Framework</text>
+  <text x="640" y="68" text-anchor="middle" class="subtitle">Reasoning–Memory Decoupling · Four-Level Hierarchical Memory · Provenance Verification &amp; Delta Synchronization</text>
+
+  <!-- ══════════════════ COLUMN 1: FOREGROUND REASONER (x=36..336) ══════════════════ -->
+  <g transform="translate(36, 98)">
+    <rect width="300" height="430" rx="16" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.6" filter="url(#cardShadow)" />
+    <rect width="300" height="46" rx="16" fill="#EFF6FF" />
+    <rect y="32" width="300" height="14" fill="#EFF6FF" />
+    <line x1="0" y1="46" x2="300" y2="46" stroke="#BFDBFE" stroke-width="1.2" />
+    <circle cx="22" cy="23" r="5.5" fill="#2563EB" />
+    <text x="36" y="28" class="colTitle" fill="#1E3A8A">Foreground · Reasoner</text>
+
+    <!-- Level 4 Card -->
+    <g transform="translate(18, 64)">
+      <rect width="264" height="132" rx="12" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.6" filter="url(#softShadow)" />
+      <rect x="14" y="14" width="64" height="20" rx="10" fill="#2563EB" />
+      <text x="46" y="28" text-anchor="middle" class="badgeLabel" fill="#FFFFFF">LEVEL 4</text>
+      <text x="88" y="29" class="cardTitle" fill="#1E3A8A">Working Memory (H)</text>
+      <text x="14" y="56" class="cardDesc">• Compact task-time context</text>
+      <text x="14" y="76" class="cardDesc">• Receives semantic deltas (Δt)</text>
+      <text x="14" y="96" class="cardDesc">• Zero custom memory tools</text>
+      <text x="14" y="116" class="cardDesc">• Static system prompt untouched</text>
+    </g>
+
+    <!-- Host Harnesses -->
+    <g transform="translate(18, 214)">
+      <text x="2" y="14" class="pillText" fill="#475569">HOST HARNESSES</text>
+
+      <rect y="26" width="264" height="34" rx="8" fill="#F8FAFC" stroke="#CBD5E1" />
+      <circle cx="16" cy="43" r="4" fill="#2563EB" />
+      <text x="28" y="47" class="pillText" fill="#0F172A">DeepSeek Harness (DSH NEXT)</text>
+      <rect x="208" y="34" width="46" height="18" rx="9" fill="#DCFCE7" />
+      <text x="231" y="47" text-anchor="middle" class="badgeLabel" fill="#166534">READY</text>
+
+      <rect y="68" width="264" height="34" rx="8" fill="#F8FAFC" stroke="#CBD5E1" />
+      <circle cx="16" cy="85" r="4" fill="#0F172A" />
+      <text x="28" y="89" class="pillText" fill="#0F172A">Codex CLI</text>
+      <rect x="208" y="76" width="46" height="18" rx="9" fill="#DCFCE7" />
+      <text x="231" y="89" text-anchor="middle" class="badgeLabel" fill="#166534">READY</text>
+
+      <rect y="110" width="264" height="34" rx="8" fill="#F8FAFC" stroke="#CBD5E1" />
+      <circle cx="16" cy="127" r="4" fill="#D97706" />
+      <text x="28" y="131" class="pillText" fill="#0F172A">Claude Code</text>
+      <rect x="208" y="118" width="46" height="18" rx="9" fill="#DCFCE7" />
+      <text x="231" y="131" text-anchor="middle" class="badgeLabel" fill="#166534">READY</text>
+
+      <rect y="152" width="264" height="34" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-dasharray="4 3" />
+      <circle cx="16" cy="169" r="4" fill="#94A3B8" />
+      <text x="28" y="173" class="pillText" fill="#64748B">OpenClaw · Hermes</text>
+      <rect x="192" y="160" width="62" height="18" rx="9" fill="#F1F5F9" />
+      <text x="223" y="173" text-anchor="middle" class="badgeLabel" fill="#64748B">SOON</text>
+    </g>
+  </g>
+
+  <!-- ══════════════════ COLUMN 2: HIERARCHICAL MEMORY STORE (x=444..828) ══════════════════ -->
+  <g transform="translate(444, 98)">
+    <rect width="384" height="430" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.6" filter="url(#cardShadow)" />
+    <rect width="384" height="46" rx="16" fill="#F8FAFC" />
+    <rect y="32" width="384" height="14" fill="#F8FAFC" />
+    <line x1="0" y1="46" x2="384" y2="46" stroke="#E2E8F0" stroke-width="1.2" />
+    <circle cx="22" cy="23" r="5.5" fill="#475569" />
+    <text x="36" y="28" class="colTitle">Hierarchical Memory Store</text>
+
+    <!-- Level 1: Trajectory (y=64..158) -->
+    <g transform="translate(18, 64)">
+      <rect width="348" height="94" rx="12" fill="#F8FAFC" stroke="#64748B" stroke-width="1.6" filter="url(#softShadow)" />
+      <rect x="14" y="14" width="64" height="20" rx="10" fill="#475569" />
+      <text x="46" y="28" text-anchor="middle" class="badgeLabel" fill="#FFFFFF">LEVEL 1</text>
+      <text x="88" y="29" class="cardTitle" fill="#0F172A">Trajectory (τ)</text>
+      <text x="334" y="28" text-anchor="end" class="pillText" fill="#475569">Read-Only</text>
+      <text x="14" y="56" class="cardDesc">Native host logs on disk — never copied into .arm/</text>
+      <text x="14" y="78" class="monoText" fill="#475569">.jsonl · .v4.jsonl.zstd · cursor-indexed</text>
+    </g>
+
+    <!-- Level 2: Episodic Memory (y=178..278) -->
+    <g transform="translate(18, 178)">
+      <rect width="348" height="100" rx="12" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.6" filter="url(#softShadow)" />
+      <rect x="14" y="14" width="64" height="20" rx="10" fill="#D97706" />
+      <text x="46" y="28" text-anchor="middle" class="badgeLabel" fill="#FFFFFF">LEVEL 2</text>
+      <text x="88" y="29" class="cardTitle" fill="#78350F">Episodic Memory (E)</text>
+      <text x="334" y="28" text-anchor="end" class="pillText" fill="#B45309">Append-Only</text>
+      <text x="14" y="56" class="cardDesc">Concrete event evidence linked to raw trajectory refs</text>
+      <text x="14" y="79" class="monoText" fill="#92400E">.arm/memories.md → ## Episodic (^eN)</text>
+    </g>
+
+    <!-- Level 3: Semantic Memory (y=298..410) -->
+    <g transform="translate(18, 298)">
+      <rect width="348" height="112" rx="12" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.6" filter="url(#softShadow)" />
+      <rect x="14" y="14" width="64" height="20" rx="10" fill="#6366F1" />
+      <text x="46" y="28" text-anchor="middle" class="badgeLabel" fill="#FFFFFF">LEVEL 3</text>
+      <text x="88" y="29" class="cardTitle" fill="#312E81">Semantic Memory (S)</text>
+      <text x="334" y="28" text-anchor="end" class="pillText" fill="#4338CA">5-State</text>
+      <text x="14" y="54" class="cardDesc">active · superseded · stale · contradicted · downgraded</text>
+      <text x="14" y="76" class="monoText" fill="#3730A3">.arm/memories.md → ## Semantic (^sM)</text>
+      <rect x="14" y="86" width="320" height="18" rx="9" fill="#E0E7FF" />
+      <text x="174" y="99" text-anchor="middle" class="badgeLabel" fill="#312E81">WHITE-BOX OBSIDIAN VAULT · INSPECT IN ARM UI</text>
+    </g>
+  </g>
+
+  <!-- ══════════════════ COLUMN 3: BACKGROUND MEMORIZER & HARNESS (x=936..1244) ══════════════════ -->
+  <g transform="translate(936, 98)">
+    <rect width="308" height="430" rx="16" fill="#FFFFFF" stroke="#A7F3D0" stroke-width="1.6" filter="url(#cardShadow)" />
+    <rect width="308" height="46" rx="16" fill="#ECFDF5" />
+    <rect y="32" width="308" height="14" fill="#ECFDF5" />
+    <line x1="0" y1="46" x2="308" y2="46" stroke="#A7F3D0" stroke-width="1.2" />
+    <circle cx="22" cy="23" r="5.5" fill="#059669" />
+    <text x="36" y="28" class="colTitle" fill="#065F46">Background · Async Loop</text>
+
+    <!-- Step A: Incremental Compression (y=64..158) -->
+    <g transform="translate(16, 64)">
+      <rect width="234" height="94" rx="12" fill="#EEF2FF" stroke="#818CF8" stroke-width="1.6" filter="url(#softShadow)" />
+      <text x="14" y="26" class="badgeLabel" fill="#4338CA">MEMORIZER</text>
+      <text x="14" y="47" class="cardTitle" fill="#312E81">Incremental Compression</text>
+      <text x="14" y="68" class="cardDesc">Add memory · Revise status</text>
+      <text x="14" y="84" class="monoText" fill="#4338CA">apply_patch (staged diff)</text>
+    </g>
+
+    <!-- Arrow Down: Compression -> Verification (x=133, y=158..188) -->
+    <path d="M 133 158 L 133 184" fill="none" stroke="#64748B" stroke-width="2" marker-end="url(#arrowSlate)" />
+
+    <!-- Step B: Provenance Verification (y=188..282) -->
+    <g transform="translate(16, 188)">
+      <rect width="234" height="94" rx="12" fill="#ECFDF5" stroke="#10B981" stroke-width="1.8" filter="url(#softShadow)" />
+      <text x="14" y="26" class="badgeLabel" fill="#047857">DETERMINISTIC HARNESS</text>
+      <text x="14" y="47" class="cardTitle" fill="#065F46">Provenance Verification</text>
+      <text x="14" y="68" class="cardDesc">Append-only &amp; link-chain check</text>
+      <text x="14" y="84" class="monoText" fill="#047857">ProvenanceVerifier</text>
+    </g>
+
+    <!-- Clean Reject & Retry Loop inside dedicated right channel (x=250..294) -->
+    <path d="M 250 235 L 280 235 L 280 111 L 256 111" fill="none" stroke="#D97706" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrowAmber)" />
+    <rect x="256" y="162" width="46" height="20" rx="10" fill="#FEF3C7" stroke="#F59E0B" />
+    <text x="279" y="176" text-anchor="middle" class="badgeLabel" fill="#92400E">RETRY</text>
+
+    <!-- Step C: Delta Synchronization (y=316..410) -->
+    <g transform="translate(16, 316)">
+      <rect width="276" height="94" rx="12" fill="#F0FDF4" stroke="#059669" stroke-width="1.8" filter="url(#softShadow)" />
+      <text x="14" y="26" class="badgeLabel" fill="#047857">DETERMINISTIC HARNESS</text>
+      <text x="14" y="47" class="cardTitle" fill="#065F46">Delta Synchronization (Δt)</text>
+      <text x="14" y="68" class="cardDesc">Compute changed semantic facts</text>
+      <text x="14" y="84" class="monoText" fill="#047857">Delta(S_ρ, S_t) → host hooks</text>
+    </g>
+  </g>
+
+  <!-- ══════════════════ NON-CROSSING ORTHOGONAL CONNECTORS ══════════════════ -->
+
+  <!-- 1. Reasoner -> Level 1 Trajectory (y=209, x=336..444) -->
+  <path d="M 336 209 L 438 209" fill="none" stroke="#2563EB" stroke-width="2.2" marker-end="url(#arrowBlue)" />
+  <rect x="348" y="182" width="84" height="20" rx="10" fill="#EFF6FF" stroke="#93C5FD" />
+  <text x="390" y="196" text-anchor="middle" class="pillText" fill="#1D4ED8">1. Record τ</text>
+
+  <!-- 2. Level 1 Trajectory -> Memorizer Incremental Compression (y=209, x=828..936) -->
+  <path d="M 828 209 L 930 209" fill="none" stroke="#64748B" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#arrowSlate)" />
+  <rect x="842" y="182" width="80" height="20" rx="10" fill="#F1F5F9" stroke="#CBD5E1" />
+  <text x="882" y="196" text-anchor="middle" class="pillText" fill="#334155">2. Slice</text>
+
+  <!-- 3. Provenance Verification -> Commit to Episodic & Semantic Vault (y=333, x=936..828) -->
+  <path d="M 936 333 L 834 333" fill="none" stroke="#059669" stroke-width="2.2" marker-end="url(#arrowEmerald)" />
+  <rect x="840" y="306" width="84" height="20" rx="10" fill="#ECFDF5" stroke="#6EE7B7" />
+  <text x="882" y="320" text-anchor="middle" class="pillText" fill="#065F46">3. Commit</text>
+
+  <!-- 4. Semantic Memory (S) -> Delta Synchronization (y=461, x=828..936) -->
+  <path d="M 828 461 L 930 461" fill="none" stroke="#059669" stroke-width="2.2" marker-end="url(#arrowEmerald)" />
+  <rect x="840" y="434" width="84" height="20" rx="10" fill="#ECFDF5" stroke="#6EE7B7" />
+  <text x="882" y="448" text-anchor="middle" class="pillText" fill="#065F46">4. Diff S</text>
+
+  <!-- 5. Dedicated Bottom Return Highway: Delta Sync (x=1090, y=528) -> Foreground Reasoner (x=186, y=528) -->
+  <path d="M 1090 528 L 1090 572 L 186 572 L 186 534" fill="none" stroke="#059669" stroke-width="2.6" marker-end="url(#arrowEmerald)" />
+  <rect x="405" y="558" width="470" height="28" rx="14" fill="#ECFDF5" stroke="#10B981" stroke-width="1.5" />
+  <text x="640" y="577" text-anchor="middle" class="pillText" fill="#065F46">5. Synchronize Semantic Delta (Δt) to Foreground Working Memory</text>
+</svg>

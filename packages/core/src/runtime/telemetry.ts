@@ -1,55 +1,15 @@
-import { appendFile, mkdir } from "node:fs/promises";
+import { appendFile } from "node:fs/promises";
 import path from "node:path";
-import { z } from "zod";
-import { readOptionalText } from "@/fs/fs-utils";
-import { TokenUsageSchema } from "@/memorizer/memorizer-runner";
+import { readOptionalText, writeTextAtomic } from "@/fs/fs-utils";
 import type { WorkspaceSchedulerState } from "@/types/domain";
+import {
+  type RuntimeDiagnostics,
+  type TelemetryRecord,
+  TelemetryRecordSchema,
+} from "./telemetry-schema";
 import { WriterLock } from "./writer-lock";
 
-const count = z.int().nonnegative();
-const duration = z.number().nonnegative();
-export const TelemetryRecordSchema = z.strictObject({
-  timestamp: z.iso.datetime(),
-  event: z.enum(["notify", "pull", "batch"]),
-  sourceId: z.string().min(1).optional(),
-  lineLag: count,
-  committedVersionLag: count,
-  foregroundHookLatencyMs: duration,
-  backgroundBatchLatencyMs: duration,
-  verificationPassCount: count,
-  verificationRejectCount: count,
-  retryCount: count,
-  tokens: TokenUsageSchema,
-  outcome: z.enum(["ok", "rejected", "failed"]),
-  error: z.string().min(1).max(1000).optional(),
-});
-export type TelemetryRecord = z.infer<typeof TelemetryRecordSchema>;
-
-export const RuntimeDiagnosticsSchema = z.strictObject({
-  daemonRunning: z.boolean().optional(),
-  hookEventsSeen: count,
-  lastNotifyAt: z.iso.datetime().optional(),
-  lastPullAt: z.iso.datetime().optional(),
-  lastBatchAt: z.iso.datetime().optional(),
-  lastBatchOutcome: z.enum(["ok", "rejected", "failed"]).optional(),
-  lastBatchLatencyMs: duration.optional(),
-  lastError: z.string().min(1).max(1000).optional(),
-  hint: z.string().min(1).optional(),
-});
-export type RuntimeDiagnostics = z.infer<typeof RuntimeDiagnosticsSchema>;
-
-// 折叠换行并脱敏可能出现在异常信息中的鉴权凭据，仅保留排障所需的单行摘要。
-export function sanitizeErrorMessage(cause: unknown): string {
-  const raw = cause instanceof Error ? cause.message : String(cause);
-  const cleaned = raw
-    .replace(/Bearer\s+\S+/giu, "Bearer ***")
-    .replace(/\bsk-[A-Za-z0-9_-]{6,}\b/gu, "sk-***")
-    .replace(/\bnpm_[A-Za-z0-9]{6,}\b/gu, "npm_***")
-    .replace(/\s+/gu, " ")
-    .trim();
-  return (cleaned || "Unknown error").slice(0, 500);
-}
-
+export { sanitizeErrorMessage } from "./error-sanitize";
 // 统一汇总运行状态与遥测诊断，避免 ArmRuntime / ArmDaemon / WebUI 各自重复判定逻辑。
 export function summarizeRuntimeDiagnostics(input: {
   enabled: boolean;
@@ -125,13 +85,19 @@ const emptyTokenUsage = {
   cachedInput: 0,
   reasoning: 0,
 };
+const retainedLines = 2000;
+const retentionCheckInterval = 128;
 
 export class TelemetryCollector {
   private readonly filename: string;
-  private readonly lock: WriterLock;
-  constructor(private readonly directory: string) {
+  private readonly writer: WriterLock;
+  private appendsUntilCheck = 1;
+  constructor(
+    directory: string,
+    writer = new WriterLock(path.join(directory, "writer.lock")),
+  ) {
     this.filename = path.join(directory, "telemetry.jsonl");
-    this.lock = new WriterLock(path.join(directory, "telemetry.lock"));
+    this.writer = writer;
   }
 
   async append(
@@ -152,25 +118,34 @@ export class TelemetryCollector {
       outcome: "ok",
       ...fields,
     });
-    await this.lock.run(async () => {
-      await mkdir(this.directory, { recursive: true });
-      await appendFile(this.filename, JSON.stringify(record) + "\n", {
+    // 共用状态写锁，防止替换 JSONL 文件时遗失其他进程追加的记录。
+    await this.writer.run(async () => {
+      await appendFile(this.filename, `${JSON.stringify(record)}\n`, {
         encoding: "utf8",
         mode: 0o600,
       });
+      if (--this.appendsUntilCheck <= 0) {
+        const lines =
+          (await readOptionalText(this.filename))
+            ?.split("\n")
+            .filter(Boolean) ?? [];
+        if (lines.length > retainedLines)
+          await writeTextAtomic(
+            this.filename,
+            `${lines.slice(-retainedLines).join("\n")}\n`,
+          );
+        this.appendsUntilCheck = retentionCheckInterval;
+      }
     });
   }
 
-  read(): Promise<TelemetryRecord[]> {
-    return this.lock.run(() => this.readReadonly());
-  }
-
-  async readReadonly(): Promise<TelemetryRecord[]> {
+  async read(): Promise<TelemetryRecord[]> {
     // 状态查询读取无需创建锁目录，避免未初始化工作区被静默写入 .arm/。
     const text = await readOptionalText(this.filename);
     return (text ?? "")
       .split("\n")
       .filter(Boolean)
+      .slice(-retainedLines)
       .map((line) => TelemetryRecordSchema.parse(JSON.parse(line)));
   }
 }

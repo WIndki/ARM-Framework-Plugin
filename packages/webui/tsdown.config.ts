@@ -7,6 +7,7 @@ export default defineConfig({
   clean: true,
   dts: { resolver: "tsc" },
   sourcemap: true,
+  outputOptions: { sourcemapExcludeSources: true },
   fixedExtension: false,
   unbundle: true,
   deps: { neverBundle: [/^@windki\/arm-/] },

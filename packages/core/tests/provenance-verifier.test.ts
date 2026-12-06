@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { structuredPatch } from "diff";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTempWorkspace, createTestTrajectoryReader } from "@/testing";
 import type { MemorySnapshot } from "@/vault/obsidian-vault";
@@ -68,14 +69,14 @@ function appendEpisodic(
   content: string,
   entry = "The user updated the color (transcript.jsonl:L3) ^e2",
 ): string {
-  return content.replace("## Episodic\n\n", "## Episodic\n\n" + entry + "\n\n");
+  return content.replace("## Episodic\n\n", `## Episodic\n\n${entry}\n\n`);
 }
 
 function appendSemantic(
   content: string,
   entry = "The user now prefers green (来源：[[#^e2]]) ^s2",
 ): string {
-  return content.replace("## Semantic\n\n", "## Semantic\n\n" + entry + "\n\n");
+  return content.replace("## Semantic\n\n", `## Semantic\n\n${entry}\n\n`);
 }
 
 function stagedSnapshot(
@@ -102,6 +103,200 @@ afterEach(async () => {
 });
 
 describe("ProvenanceVerifier", () => {
+  it("rejects deleting an active semantic with a patch after rollover", async () => {
+    const { workspace, committed, reader, verifier } = await setup();
+    const transaction = new StagedMemoryTransaction(workspace.vault, committed);
+    const rolled = transaction.applyPatch({
+      mode: "rollover",
+      rollover: { archiveIndex: "Earlier color choices" },
+    });
+    const staged = transaction.applyPatch({
+      mode: "patch",
+      hunks: structuredPatch(
+        "memories.md",
+        "memories.md",
+        rolled.activeContent,
+        rolled.activeContent.replace(/^The user prefers blue .*\n/mu, ""),
+        undefined,
+        undefined,
+        { context: 2 },
+      ).hunks,
+    });
+    await expect(
+      verifier.verify(committed, staged, [reader]),
+    ).resolves.toMatchObject({
+      valid: false,
+      errors: expect.arrayContaining([
+        expect.objectContaining({
+          code: "SEMANTIC_DELETION_FORBIDDEN",
+          file: "memories.md",
+          blockId: "s1",
+        }),
+      ]),
+    });
+  });
+
+  it.each([
+    "[[memories#^e1|original choice]]",
+    "[[memories.md#^e1|original choice]]",
+    "[[ memories#^e1|original choice]]",
+    "[[ memories#^e1 |original choice]]",
+    "[[ #^e1 ]]",
+  ])(
+    "preserves %s on rollover in diff and snapshot verification",
+    async (wikilink) => {
+      const { workspace, verifier, reader } = await setup();
+      const content = baseline
+        .replace("[[#^e1]]", wikilink)
+        .replace(
+          "(transcript.jsonl:L1) ^e1",
+          "(transcript.jsonl:L1) [[ memories.md#^s1 ]] ^e1",
+        );
+      await writeFile(workspace.vault.activeFilename, content);
+      const committed = await workspace.vault.readSnapshot();
+      const transaction = new StagedMemoryTransaction(
+        workspace.vault,
+        committed,
+      );
+      const staged = transaction.applyPatch({
+        mode: "rollover",
+        rollover: { archiveIndex: "Earlier color choices" },
+      });
+      const alias = wikilink.includes("|") ? "|original choice" : "";
+      expect(staged.createdArchive?.content).toContain(
+        alias ? "[[#^e1|original choice]]" : wikilink,
+      );
+      expect(staged.createdArchive?.content).toContain("[[#^s1]]");
+      expect(staged.activeContent).toContain(`[[memories_001#^e1${alias}]]`);
+      await expect(
+        verifier.verify(committed, staged, [reader]),
+      ).resolves.toMatchObject({ valid: true, semanticChanges: [] });
+      await workspace.vault.commitSnapshot(staged);
+      const snapshot = await workspace.vault.readSnapshot();
+      await expect(
+        verifier.verify(snapshot, snapshot, [], { mode: "snapshot" }),
+      ).resolves.toMatchObject({ valid: true });
+    },
+  );
+
+  it("accepts a status revision with unchanged citations after the reader retires", async () => {
+    const { workspace, verifier, reader } = await setup();
+    const content = baseline.replace(
+      "[[#^e1]]) ^s1",
+      "[[#^e1]]) (transcript.jsonl:L1) ^s1",
+    );
+    await writeFile(workspace.vault.activeFilename, content);
+    const committed = await workspace.vault.readSnapshot();
+    await expect(
+      verifier.verify(committed, committed, [reader], { mode: "snapshot" }),
+    ).resolves.toMatchObject({ valid: true });
+    const staged = stagedSnapshot(
+      committed,
+      content.replace(
+        "The user prefers blue",
+        "~~The user prefers blue~~ [stale]",
+      ),
+    );
+    await expect(verifier.verify(committed, staged, [])).resolves.toMatchObject(
+      {
+        valid: true,
+        semanticChanges: [{ id: "s1", status: "stale" }],
+      },
+    );
+  });
+
+  it("preserves inline and fenced code examples during rollover", async () => {
+    const { workspace, verifier, reader } = await setup();
+    const example = "`[[ memories.md#^e1|alias]]`";
+    const fence = "~~~text\n[[memories.md#^e1|fenced alias]]\n~~~";
+    const content = baseline
+      .replace("## Episodic", `${fence}\n\n## Episodic`)
+      .replace("The user prefers blue", `The user prefers blue ${example}`)
+      .replace("[[#^e1]]", "[[memories.md#^e1]]");
+    await writeFile(workspace.vault.activeFilename, content);
+    const committed = await workspace.vault.readSnapshot();
+    const transaction = new StagedMemoryTransaction(workspace.vault, committed);
+    const staged = transaction.applyPatch({
+      mode: "rollover",
+      rollover: { archiveIndex: "Earlier color choices" },
+    });
+    expect(staged.createdArchive?.content).toContain(example);
+    expect(staged.createdArchive?.content).toContain(fence);
+    expect(staged.createdArchive?.content).toContain("(来源：[[#^e1]])");
+    expect(staged.activeContent).toContain(example);
+    expect(staged.activeContent).toContain("(来源：[[memories_001#^e1]])");
+    await expect(
+      verifier.verify(committed, staged, [reader]),
+    ).resolves.toMatchObject({ valid: true, semanticChanges: [] });
+    await workspace.vault.commitSnapshot(staged);
+    const snapshot = await workspace.vault.readSnapshot();
+    await expect(
+      verifier.verify(snapshot, snapshot, [], { mode: "snapshot" }),
+    ).resolves.toMatchObject({ valid: true });
+  });
+
+  it("accepts inline code in a status note and rejects changes to code in the claim", async () => {
+    const { workspace, verifier, reader } = await setup();
+    const example = "`[[ memories.md#^e1|alias]]`";
+    const content = baseline.replace(
+      "The user prefers blue",
+      `The user prefers blue ${example}`,
+    );
+    await writeFile(workspace.vault.activeFilename, content);
+    const committed = await workspace.vault.readSnapshot();
+    const revised = committed.activeContent.replace(
+      `The user prefers blue ${example}`,
+      `~~The user prefers blue ${example}~~ [stale: replaced by \`blue.toml\`]`,
+    );
+    await expect(
+      verifier.verify(committed, stagedSnapshot(committed, revised), [reader]),
+    ).resolves.toMatchObject({ valid: true });
+    const mutated = revised.replace(example, "`[[#^e1|alias]]`");
+    const result = await verifier.verify(
+      committed,
+      stagedSnapshot(committed, mutated),
+      [reader],
+    );
+    expect(result.errors).toContainEqual(
+      expect.objectContaining({
+        code: "SEMANTIC_MUTATION_FORBIDDEN",
+        blockId: "s1",
+      }),
+    );
+  });
+
+  it.each([
+    "src:L0",
+    "src:L12-L3",
+    "src:L9007199254740993",
+    "src:L999999999999999999999999999",
+    "src:L1-L9007199254740993",
+    `src:L1-L${"9".repeat(400)}`,
+    "src#session:alpha:msg:9007199254740993",
+  ])("rejects %s even without a registered reader", async (reference) => {
+    const { committed, verifier } = await setup();
+    const staged = stagedSnapshot(
+      committed,
+      appendEpisodic(committed.activeContent, `Action (${reference}) ^e2`),
+    );
+    for (const mode of ["diff", "snapshot"] as const) {
+      const result = await verifier.verify(committed, staged, [], { mode });
+      expect(result.errors).toContainEqual(
+        expect.objectContaining({
+          code: "BROKEN_TRAJECTORY_REF",
+          file: "memories.md",
+          blockId: "e2",
+        }),
+      );
+      expect(result.errors).not.toContainEqual(
+        expect.objectContaining({
+          code: "MISSING_TRAJECTORY_REF",
+          blockId: "e2",
+        }),
+      );
+    }
+  });
+
   it("accepts a grounded incremental episodic and semantic update", async () => {
     const context = await setup();
     const content = appendSemantic(
@@ -299,6 +494,170 @@ describe("ProvenanceVerifier", () => {
     expect(result.valid).toBe(true);
     if (result.valid) expect(result.semanticChanges).toEqual([]);
     else expect(result.errors).toEqual([]);
+    const broken = {
+      ...staged,
+      activeContent: staged.activeContent.replace(
+        "[[memories_001#^e1]]",
+        "[[#^e1]]",
+      ),
+    };
+    expect(await errorsFor(context, broken)).toContain("BROKEN_ANCHOR_REF");
+  });
+
+  it("rejects rollover when a new archive carries a broken previous archive link", async () => {
+    const { workspace, reader, committed, verifier } = await setup({
+      archive: true,
+    });
+    await writeFile(
+      workspace.vault.activeFilename,
+      committed.activeContent.replace(
+        "status: active",
+        "status: active\nprev: '[[memories_999]]'",
+      ),
+    );
+    const brokenCommitted = await workspace.vault.readSnapshot();
+    const transaction = new StagedMemoryTransaction(
+      workspace.vault,
+      brokenCommitted,
+    );
+    const staged = transaction.applyPatch({
+      targetFile: "memories.md",
+      mode: "rollover",
+      rollover: { archiveIndex: "A new archive" },
+    });
+    const invalid = {
+      valid: false,
+      errors: expect.arrayContaining([
+        expect.objectContaining({
+          code: "INVALID_FRONTMATTER",
+          file: "memories_002.md",
+        }),
+      ]),
+    };
+    await expect(
+      verifier.verify(brokenCommitted, staged, [reader]),
+    ).resolves.toMatchObject(invalid);
+    await expect(
+      verifier.verify(brokenCommitted, staged, [reader], { mode: "snapshot" }),
+    ).resolves.toMatchObject(invalid);
+  });
+
+  it("accepts a newly committed semantic block above an older block in both modes", async () => {
+    const { workspace, reader, committed, verifier } = await setup();
+    const staged = stagedSnapshot(
+      committed,
+      appendSemantic(
+        committed.activeContent,
+        "Current preference (transcript.jsonl:L3) ^s2",
+      ),
+    );
+    await expect(
+      verifier.verify(committed, staged, [reader]),
+    ).resolves.toMatchObject({ valid: true });
+    await workspace.vault.commitSnapshot(staged);
+    const snapshot = await workspace.vault.readSnapshot();
+    await expect(
+      verifier.verify(snapshot, snapshot, [reader], { mode: "snapshot" }),
+    ).resolves.toMatchObject({ valid: true });
+  });
+
+  it("requires the previous archive link after rollover in both modes", async () => {
+    const { workspace, reader, committed, verifier } = await setup();
+    const transaction = new StagedMemoryTransaction(workspace.vault, committed);
+    const staged = transaction.applyPatch({
+      targetFile: "memories.md",
+      mode: "rollover",
+      rollover: { archiveIndex: "Earlier color choices" },
+    });
+    await workspace.vault.commitSnapshot(staged);
+    const snapshot = await workspace.vault.readSnapshot();
+    const unlinked = stagedSnapshot(
+      snapshot,
+      snapshot.activeContent.replace(/^prev:.*\n/mu, ""),
+    );
+    const invalid = {
+      valid: false,
+      errors: expect.arrayContaining([
+        expect.objectContaining({
+          code: "INVALID_FRONTMATTER",
+          file: "memories.md",
+        }),
+      ]),
+    };
+    await expect(
+      verifier.verify(snapshot, unlinked, [reader]),
+    ).resolves.toMatchObject(invalid);
+    await writeFile(workspace.vault.activeFilename, unlinked.activeContent);
+    const stored = await workspace.vault.readSnapshot();
+    const edited = stagedSnapshot(
+      stored,
+      stored.activeContent.replace("Earlier color choices", "Earlier choices"),
+    );
+    expect(edited.activeContent).not.toBe(stored.activeContent);
+    await expect(
+      verifier.verify(stored, edited, [reader]),
+    ).resolves.toMatchObject(invalid);
+    await expect(
+      verifier.verify(stored, stored, [reader], { mode: "snapshot" }),
+    ).resolves.toMatchObject(invalid);
+  });
+
+  it("checks snapshot inheritance and rejects duplicate IDs within archives or across unrelated files", async () => {
+    const { workspace, reader, committed, verifier } = await setup();
+    const transaction = new StagedMemoryTransaction(workspace.vault, committed);
+    const staged = transaction.applyPatch({
+      targetFile: "memories.md",
+      mode: "rollover",
+      rollover: { archiveIndex: "Earlier color choices" },
+    });
+    await workspace.vault.commitSnapshot(staged);
+    const snapshot = await workspace.vault.readSnapshot();
+    const verify = (current: MemorySnapshot) =>
+      verifier.verify(current, current, [reader], { mode: "snapshot" });
+    expect((await verify(snapshot)).valid).toBe(true);
+
+    const archive = staged.createdArchive;
+    if (!archive) throw new Error("Rollover did not create an archive");
+    const filename = path.join(
+      workspace.vault.memoryDirectory,
+      archive.filename,
+    );
+    await writeFile(
+      filename,
+      appendSemantic(archive.content, "Repeated preference [[#^e1]] ^s1"),
+    );
+    expect(
+      (await verify(await workspace.vault.readSnapshot())).errors,
+    ).toContainEqual(
+      expect.objectContaining({
+        code: "DUPLICATE_BLOCK_ID",
+        file: archive.filename,
+        blockId: "s1",
+      }),
+    );
+
+    await writeFile(filename, archive.content);
+    await writeFile(
+      workspace.vault.activeFilename,
+      appendEpisodic(
+        snapshot.activeContent.replace(
+          "The user prefers blue",
+          "The user prefers green",
+        ),
+        "Repeated observation (transcript.jsonl:L1) ^e1",
+      ),
+    );
+    expect((await verify(await workspace.vault.readSnapshot())).errors).toEqual(
+      expect.arrayContaining(
+        ["e1", "s1"].map((blockId) =>
+          expect.objectContaining({
+            code: "DUPLICATE_BLOCK_ID",
+            file: "memories.md",
+            blockId,
+          }),
+        ),
+      ),
+    );
   });
 
   it("resolves asset fragments and aliases while ignoring heading links", async () => {
@@ -330,7 +689,7 @@ describe("ProvenanceVerifier", () => {
       "transcript.jsonl:L0",
       "transcript.jsonl:L10-L5",
     ]) {
-      const entry = "Action (" + reference + ") ^e2";
+      const entry = `Action (${reference}) ^e2`;
       expect(
         await errorsFor(
           context,

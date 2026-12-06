@@ -1,7 +1,41 @@
 import matter from "gray-matter";
-import { asRecord } from "@/trajectory/message-normalizer";
+import { asRecord } from "@/types/domain";
 
 const YAML_DELIMITER = "___ARM_YAML___";
+
+function rejectExecutableFrontmatter(): never {
+  throw new Error("Executable frontmatter is forbidden. Expected YAML");
+}
+
+// 显式传入选项，防止长时间运行的进程缓存每份文档的完整内容。
+const yamlOptions = {
+  language: "yaml",
+  engines: {
+    js: rejectExecutableFrontmatter,
+    javascript: rejectExecutableFrontmatter,
+    coffee: rejectExecutableFrontmatter,
+  },
+};
+
+export function parseFrontmatter(content: string) {
+  const parsed = matter(content, yamlOptions);
+  const language = parsed.language?.toLowerCase();
+  if (
+    language &&
+    /^(?:js|javascript|coffee|coffeescript|cson)$/u.test(language)
+  )
+    rejectExecutableFrontmatter();
+  if (language && language !== "yaml" && language !== "yml")
+    throw new Error("Expected YAML frontmatter");
+  return parsed;
+}
+
+export function stringifyFrontmatter(
+  content: string,
+  data: Record<string, unknown>,
+): string {
+  return matter.stringify({ content }, data, yamlOptions);
+}
 
 /**
  * 解析无 frontmatter 分隔符的纯 YAML 映射文档。
@@ -16,6 +50,7 @@ export function parseYamlRecord(raw: string): Record<string, unknown> {
   }
   const wrapped = `${YAML_DELIMITER}\n${normalized}\n${YAML_DELIMITER}\n`;
   const parsed = matter(wrapped, {
+    ...yamlOptions,
     delimiters: [YAML_DELIMITER, YAML_DELIMITER],
   });
   const record = asRecord(parsed.data);
@@ -31,6 +66,7 @@ export function parseYamlRecord(raw: string): Record<string, unknown> {
 export function stringifyYamlRecord(record: Record<string, unknown>): string {
   if (Object.keys(record).length === 0) return "";
   const serialized = matter.stringify("", record, {
+    ...yamlOptions,
     delimiters: [YAML_DELIMITER, YAML_DELIMITER],
   });
   const prefix = `${YAML_DELIMITER}\n`;

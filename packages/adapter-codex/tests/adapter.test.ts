@@ -4,7 +4,6 @@ import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { ArmDaemonClient, JsonlTrajectoryReader } from "@windki/arm-core";
 import { createTempWorkspace } from "@windki/arm-core/testing";
 import { expect, it } from "vitest";
@@ -13,6 +12,8 @@ import { CodexJsonlNormalizer } from "@/normalizer";
 import { CodexRolloutResolver } from "@/reader";
 
 it("normalizes real response items, images and tool outputs", () => {
+  const imageData =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXioAAAAASUVORK5CYII=";
   expect(
     CodexJsonlNormalizer({ role: "developer", content: "policy" }, 1),
   ).toMatchObject({ role: "system" });
@@ -33,11 +34,18 @@ it("normalizes real response items, images and tool outputs", () => {
     CodexJsonlNormalizer(
       {
         type: "response_item",
-        payload: { type: "function_call_output", output: "done" },
+        payload: {
+          type: "function_call_output",
+          output: "done",
+          content: [{ type: "output_text", text: "done" }],
+        },
       },
       2,
     ),
-  ).toMatchObject({ role: "tool" });
+  ).toMatchObject({
+    role: "tool",
+    parts: [{ type: "tool_result", output: "done" }],
+  });
   expect(
     CodexJsonlNormalizer(
       {
@@ -46,13 +54,19 @@ it("normalizes real response items, images and tool outputs", () => {
           type: "message",
           role: "assistant",
           content: [
-            { type: "input_image", image_url: "data:image/png;base64,abc" },
+            {
+              type: "input_image",
+              image_url: `data:image/png;base64,${imageData}`,
+            },
           ],
         },
       },
       3,
     ),
-  ).toMatchObject({ role: "assistant", parts: [{ type: "image_path" }] });
+  ).toEqual({
+    role: "assistant",
+    parts: [{ type: "image_base64", mimeType: "image/png", data: imageData }],
+  });
   expect(
     CodexJsonlNormalizer(
       { type: "custom_tool_call", name: "grep", input: { pattern: "x" } },
@@ -81,7 +95,7 @@ it("normalizes real response items, images and tool outputs", () => {
   });
 });
 
-it("resolves rollouts and evicts a stale cache entry", async () => {
+it("resolves the newest available rollout after a transcript moves", async () => {
   const workspace = await createTempWorkspace();
   const codexHome = path.join(workspace.workspaceRoot, ".codex");
   const directory = path.join(codexHome, "sessions", "2026", "12", "04");
@@ -105,7 +119,7 @@ it("resolves rollouts and evicts a stale cache entry", async () => {
   await workspace.cleanup();
 });
 
-it("accepts null transcript_path and falls back to CodexRolloutResolver", async () => {
+it("resolves the rollout when filename and transcript_path are absent or blank", async () => {
   const workspace = await createTempWorkspace();
   const codexHome = path.join(workspace.workspaceRoot, ".codex");
   const directory = path.join(codexHome, "sessions", "2026", "12", "04");
@@ -128,6 +142,15 @@ it("accepts null transcript_path and falls back to CodexRolloutResolver", async 
     const payload = await buildCodexNotifyPayload(parsed);
     expect(payload.filename).toBe(rolloutPath);
     expect(payload.workspaceRoot).toBe(workspace.workspaceRoot);
+    await expect(
+      buildCodexNotifyPayload(
+        CodexHookInputSchema.parse({
+          ...parsed,
+          filename: "  ",
+          transcript_path: "",
+        }),
+      ),
+    ).resolves.toMatchObject({ filename: rolloutPath });
   } finally {
     if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = previousCodexHome;
@@ -141,8 +164,8 @@ it("runs the built Codex hooks as real child processes against ArmDaemon", async
   const codexHome = path.join(workspace.workspaceRoot, ".codex");
   const rolloutDir = path.join(codexHome, "sessions", "2026", "12", "04");
   const rolloutPath = path.join(rolloutDir, "rollout-a-codex-session.jsonl");
-  const hook = fileURLToPath(new URL("../dist/hook.js", import.meta.url));
-  const cli = fileURLToPath(new URL("../../cli/dist/bin.js", import.meta.url));
+  const hook = path.resolve(import.meta.dirname, "../dist/hook.js");
+  const cli = path.resolve(import.meta.dirname, "../../cli/dist/bin.js");
   const configPath = path.join(workspace.workspaceRoot, ".arm", "config.json");
   const client = new ArmDaemonClient({ stateRoot, entrypoint: cli });
   await mkdir(path.dirname(configPath), { recursive: true });
@@ -163,7 +186,10 @@ it("runs the built Codex hooks as real child processes against ArmDaemon", async
         env: {
           ...process.env,
           ARM_STATE_DIR: stateRoot,
-          ARM_CLI_ENTRYPOINT: cli,
+          ARM_CLI_ENTRYPOINT:
+            event === "pull"
+              ? cli
+              : path.join(workspace.workspaceRoot, "missing-bin.js"),
           CODEX_HOME: codexHome,
         },
         stdio: ["pipe", "pipe", "pipe"],
@@ -178,7 +204,8 @@ it("runs the built Codex hooks as real child processes against ArmDaemon", async
         JSON.stringify({
           session_id: "codex-session",
           cwd: workspace.workspaceRoot,
-          filename: rolloutPath,
+          filename: "",
+          transcript_path: "",
           hook_event_name: event,
           ...extraPayload,
         }),
@@ -212,7 +239,7 @@ it("runs the built Codex hooks as real child processes against ArmDaemon", async
     expect(await client.status()).toMatchObject({ pid: expect.any(Number) });
     const pluginManifest = JSON.parse(
       await readFile(
-        fileURLToPath(new URL("../.codex-plugin/plugin.json", import.meta.url)),
+        path.resolve(import.meta.dirname, "../.codex-plugin/plugin.json"),
         "utf8",
       ),
     ) as { name: string; hooks: string };
@@ -222,14 +249,14 @@ it("runs the built Codex hooks as real child processes against ArmDaemon", async
     });
     const hooksConfig = JSON.parse(
       await readFile(
-        fileURLToPath(new URL("../hooks/hooks.json", import.meta.url)),
+        path.resolve(import.meta.dirname, "../hooks/hooks.json"),
         "utf8",
       ),
     ) as { hooks: { UserPromptSubmit: Array<{ hooks: unknown[] }> } };
     expect(hooksConfig.hooks.UserPromptSubmit[0]?.hooks).toHaveLength(1);
-    expect(
-      existsSync(fileURLToPath(new URL("../.mcp.json", import.meta.url))),
-    ).toBe(false);
+    expect(existsSync(path.resolve(import.meta.dirname, "../.mcp.json"))).toBe(
+      false,
+    );
   } finally {
     await new Promise((resolve) => setTimeout(resolve, 250));
     await client.stop();

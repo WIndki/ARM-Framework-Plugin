@@ -1,6 +1,6 @@
 import { Search, X } from "lucide-react";
 import { useRef } from "react";
-import { useI18n } from "@/app/lib/i18n";
+import { useI18n } from "../../lib/i18n";
 import { Button } from "./Button";
 
 export function SearchInput({

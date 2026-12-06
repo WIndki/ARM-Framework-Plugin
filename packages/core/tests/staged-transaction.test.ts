@@ -12,15 +12,13 @@ afterEach(async () => {
 });
 
 describe("StagedMemoryTransaction", () => {
-  it("requires a local diff and applies standard structuredPatch objects in memory", async () => {
+  it("requires one local diff and applies structured hunks in memory", async () => {
     const current = await createTempWorkspace();
     workspaces.push(current);
     await current.vault.initialize();
     const committed = await current.vault.readSnapshot();
     const transaction = new StagedMemoryTransaction(current.vault, committed);
-    await expect(
-      transaction.applyPatch({ targetFile: "memories.md", mode: "patch" }),
-    ).rejects.toThrow();
+    expect(() => transaction.applyPatch({ mode: "patch" })).toThrow();
 
     const updated = committed.activeContent.replace(
       "## Semantic",
@@ -32,14 +30,21 @@ describe("StagedMemoryTransaction", () => {
       committed.activeContent,
       updated,
     );
-    const staged = await transaction.applyPatch({
-      targetFile: "memories.md",
+    const staged = transaction.applyPatch({
       mode: "patch",
-      patch,
+      hunks: patch.hunks,
     });
     expect(staged.activeContent).toBe(updated);
     expect(await readFile(current.vault.activeFilename, "utf8")).toBe(
       committed.activeContent,
+    );
+    expect(() =>
+      transaction.applyPatch({
+        mode: "rollover",
+        rollover: { archiveIndex: "Earlier events" },
+      }),
+    ).toThrow(
+      "Cannot roll over after staging patch hunks on memories.md in the same batch",
     );
   });
 
@@ -63,9 +68,13 @@ describe("StagedMemoryTransaction", () => {
       archiveContent,
       `${archiveContent}\n`,
     );
-    await expect(
-      transaction.applyPatch({ targetFile: archiveName, mode: "patch", patch }),
-    ).rejects.toMatchObject({ code: "ARCHIVE_IMMUTABLE" });
+    expect(() =>
+      transaction.applyPatch({
+        targetFile: archiveName,
+        mode: "patch",
+        hunks: patch.hunks,
+      }),
+    ).toThrow(expect.objectContaining({ code: "ARCHIVE_IMMUTABLE" }));
   });
 
   it("stages rollover archives, carried active facts and new episodic entries", async () => {
@@ -107,7 +116,7 @@ describe("StagedMemoryTransaction", () => {
     );
   });
 
-  it("normalizes workspace-relative targetFile, bare context lines and hunk counts, and accepts unifiedDiff strings", async () => {
+  it("normalizes workspace-relative targetFile and hunk counts, and accepts unifiedDiff strings", async () => {
     const current = await createTempWorkspace();
     workspaces.push(current);
     await current.vault.initialize();
@@ -125,7 +134,7 @@ describe("StagedMemoryTransaction", () => {
           newLines: 99,
           lines: [
             " ## Episodic",
-            "",
+            " ",
             "+First event (src:L1) ^e1",
             " ## Semantic",
           ],
@@ -155,7 +164,7 @@ describe("StagedMemoryTransaction", () => {
     });
     expect(unifiedApplied.activeContent).toBe(updated);
 
-    await expect(
+    expect(() =>
       transaction.applyPatch({
         targetFile: "memories.md",
         mode: "patch",
@@ -169,6 +178,6 @@ describe("StagedMemoryTransaction", () => {
           },
         ],
       }),
-    ).rejects.toThrow("Patch did not apply a memory change");
+    ).toThrow("Patch did not apply a memory change");
   });
 });

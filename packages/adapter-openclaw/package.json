@@ -1,7 +1,10 @@
 {
   "name": "@windki/arm-openclaw",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
+  "engines": {
+    "node": ">=22.15.0"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -19,8 +22,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@windki/arm-core": "workspace:*",
-    "zod": "catalog:"
+    "@windki/arm-core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",
@@ -30,7 +32,7 @@
   },
   "openclaw": {
     "extensions": [
-      "./src/index.ts"
+      "./dist/index.js"
     ],
     "runtimeExtensions": [
       "./dist/index.js"

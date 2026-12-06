@@ -1,6 +1,6 @@
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useI18n } from "@/app/lib/i18n";
+import { useI18n } from "../../lib/i18n";
 import { Button } from "./Button";
 import { useToast } from "./Toast";
 
@@ -24,7 +24,7 @@ export function CopyButton({
       timer.current = setTimeout(() => setCopied(false), 1500);
       toast(t("copied"), "success");
     } catch {
-      toast(t("copyFailed"), "error");
+      toast(t("copyFailed"), "danger");
     }
   }
   return (

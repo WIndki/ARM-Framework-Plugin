@@ -19,9 +19,10 @@ export default defineConfig([
     target: "node22",
     clean: false,
     dts: false,
-    sourcemap: true,
+    sourcemap: false,
     fixedExtension: false,
     unbundle: false,
+    minify: true,
     deps: { alwaysBundle: [/^@windki\/arm-/, /^zod$/] },
   },
 ]);

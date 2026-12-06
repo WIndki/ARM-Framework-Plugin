@@ -1,8 +1,10 @@
-import { access, readdir, readFile } from "node:fs/promises";
+import { Buffer } from "node:buffer";
+import { once } from "node:events";
+import { access, open, readdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify, TextDecoder } from "node:util";
-import { zstdDecompress } from "node:zlib";
+import { createZstdDecompress, zstdDecompress } from "node:zlib";
 import {
   type ArmRuntime,
   hasErrorCode,
@@ -12,7 +14,9 @@ import {
   type NativeTrajectoryReader,
   type NormalizedTrajectoryEntry,
   normalizeJsonlRecord,
+  SessionIdSchema,
   type TrajectoryRef,
+  TrajectoryTextLimitError,
   validateTrajectoryUnitRef,
 } from "@windki/arm-core";
 import { z } from "zod";
@@ -20,13 +24,33 @@ import { DshJsonlNormalizer } from "./normalizer";
 
 const decompressZstd = promisify(zstdDecompress);
 const cursorValue = z.int().nonnegative();
-const safeSessionId = z
-  .string()
-  .regex(/^[A-Za-z0-9._-]+$/u)
-  .refine((id) => id !== "." && id !== "..");
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
+function isTruncatedFrame(cause: unknown): boolean {
+  return (
+    hasErrorCode(cause, "Z_BUF_ERROR") ||
+    (cause instanceof Error &&
+      /unexpected (?:end of (?:file|input)|eof)/iu.test(cause.message))
+  );
+}
+
+async function decompressPrefix(compressed: Buffer): Promise<Buffer> {
+  const stream = createZstdDecompress();
+  const chunks: Buffer[] = [];
+  stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+  const ended = once(stream, "end");
+  stream.end(compressed);
+  try {
+    await ended;
+  } catch (cause) {
+    if (!isTruncatedFrame(cause) || chunks.length === 0) throw cause;
+  }
+  return Buffer.concat(chunks);
+}
+
 export class DshZstdTrajectoryReader implements NativeTrajectoryReader {
+  private cache: { key: string; lines: Promise<string[]> } | undefined;
+  private generation = 0;
   constructor(
     readonly sourceId: string,
     readonly filename: string,
@@ -37,13 +61,45 @@ export class DshZstdTrajectoryReader implements NativeTrajectoryReader {
   }
 
   private async readLines(): Promise<string[]> {
-    const compressed = await readFile(this.filename);
+    const generation = this.generation;
+    const file = await open(this.filename, "r");
+    try {
+      const { ino, size, mtimeNs, ctimeNs } = await file.stat({ bigint: true });
+      const key = [ino, size, mtimeNs, ctimeNs].join(":");
+      if (this.cache?.key === key) return await this.cache.lines;
+      const cache = {
+        key,
+        lines: file.readFile().then((data) => this.decompressLines(data)),
+      };
+      if (generation === this.generation) this.cache = cache;
+      try {
+        return await cache.lines;
+      } catch (cause) {
+        if (this.cache === cache) this.cache = undefined;
+        throw cause;
+      }
+    } finally {
+      await file.close();
+    }
+  }
+
+  close(): void {
+    this.generation++;
+    this.cache = undefined;
+  }
+
+  private async decompressLines(compressed: Buffer): Promise<string[]> {
     if (compressed.length === 0) return [];
-    const text = decoder.decode(await decompressZstd(compressed));
-    const lines = text.split("\n");
-    // 按完整换行行计 unit，丢弃末尾尚未落盘的半行残片。
+    const data = await decompressZstd(compressed).catch((cause: unknown) => {
+      if (!isTruncatedFrame(cause)) throw cause;
+      return decompressPrefix(compressed);
+    });
+    // 只解码完整行，避免末尾截断的 UTF-8 字符影响前面的记录。
+    const lines = decoder
+      .decode(data.subarray(0, data.lastIndexOf(0x0a) + 1))
+      .split("\n");
     lines.pop();
-    return lines;
+    return lines.map((line) => line.replace(/\r$/u, ""));
   }
 
   async readSince(afterUnit: number) {
@@ -65,6 +121,30 @@ export class DshZstdTrajectoryReader implements NativeTrajectoryReader {
 
   async getLatestUnit(): Promise<number> {
     return (await this.readLines()).length;
+  }
+
+  async readTextRange(
+    startUnit: number,
+    endUnit: number,
+    maxBytes: number,
+  ): Promise<string> {
+    z.int().positive().parse(startUnit);
+    z.int().positive().min(startUnit).parse(endUnit);
+    z.int().positive().parse(maxBytes);
+    const lines = await this.readLines();
+    const result: string[] = [];
+    let bytes = 0;
+    const last = Math.min(endUnit, lines.length);
+    for (let unit = startUnit; unit <= last; unit++) {
+      const line = `${unit}: ${lines[unit - 1]}`;
+      bytes += Buffer.byteLength(line) + (result.length > 0 ? 1 : 0);
+      if (bytes > maxBytes)
+        throw new TrajectoryTextLimitError(
+          "Trajectory text exceeds byte limit",
+        );
+      result.push(line);
+    }
+    return result.join("\n");
   }
 
   async validateRef(ref: TrajectoryRef) {
@@ -102,7 +182,7 @@ export class DshSessionResolver {
   }
 
   async resolve(sessionId: string): Promise<string> {
-    const safeId = safeSessionId.parse(sessionId);
+    const safeId = SessionIdSchema.parse(sessionId);
     const cached = this.cache.get(safeId);
     if (cached) {
       try {
@@ -149,11 +229,11 @@ export class DshSessionResolver {
 }
 
 export interface DshTrajectoryReaderOptions {
-  readonly sourceId?: string;
-  readonly filename?: string;
+  readonly sourceId: string;
+  readonly filename: string;
 }
 
-export interface DshRuntimeOptions extends DshTrajectoryReaderOptions {
+export interface DshRuntimeOptions extends Partial<DshTrajectoryReaderOptions> {
   readonly runtime?: ArmRuntime;
   readonly dshHome?: string;
 }
@@ -161,10 +241,6 @@ export interface DshRuntimeOptions extends DshTrajectoryReaderOptions {
 export function createDshTrajectoryReader(
   options: DshTrajectoryReaderOptions,
 ): NativeTrajectoryReader {
-  if (options.sourceId === undefined || options.filename === undefined)
-    throw new Error(
-      "DSH sourceId and filename are required for trajectory reading",
-    );
   const resolved = path.resolve(options.filename);
   if (resolved.endsWith(".zstd"))
     return new DshZstdTrajectoryReader(

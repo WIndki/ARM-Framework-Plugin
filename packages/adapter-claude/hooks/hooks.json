@@ -5,7 +5,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/hook.js\" UserPromptSubmit"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/hook.js\" UserPromptSubmit",
+            "timeout": 10
           }
         ]
       }
@@ -15,7 +16,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/hook.js\" PostToolUse"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/hook.js\" PostToolUse",
+            "timeout": 10
           }
         ]
       }
@@ -25,7 +27,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/hook.js\" Stop"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/hook.js\" Stop",
+            "timeout": 10
           }
         ]
       }
@@ -35,7 +38,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/hook.js\" SessionEnd"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/hook.js\" SessionEnd",
+            "timeout": 10
           }
         ]
       }

@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { useI18n } from "@/app/lib/i18n";
+import { useI18n } from "../../lib/i18n";
 import { EmptyState } from "./EmptyState";
 
 export interface DataColumn<T> {
@@ -15,13 +15,11 @@ export function DataTable<T>({
   columns,
   rows,
   rowKey,
-  onRowClick,
   empty,
 }: {
   columns: readonly DataColumn<T>[];
   rows: readonly T[];
-  rowKey: (row: T) => string;
-  onRowClick?: (row: T) => void;
+  rowKey: (row: T, index: number) => string;
   empty?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -77,36 +75,10 @@ export function DataTable<T>({
           </tr>
         </thead>
         <tbody>
-          {sorted.map((row) => (
-            <tr
-              key={rowKey(row)}
-              data-clickable={Boolean(onRowClick)}
-              onClick={
-                onRowClick
-                  ? (event) => {
-                      if (
-                        !(event.target instanceof Element) ||
-                        !event.target.closest("button,a,input,select,textarea")
-                      )
-                        onRowClick(row);
-                    }
-                  : undefined
-              }
-            >
-              {columns.map(({ id, render }, index) => (
-                <td key={id}>
-                  {index === 0 && onRowClick ? (
-                    <button
-                      type="button"
-                      className="text-left text-brand"
-                      onClick={() => onRowClick(row)}
-                    >
-                      {render(row)}
-                    </button>
-                  ) : (
-                    render(row)
-                  )}
-                </td>
+          {sorted.map((row, index) => (
+            <tr key={rowKey(row, index)}>
+              {columns.map(({ id, render }) => (
+                <td key={id}>{render(row)}</td>
               ))}
             </tr>
           ))}

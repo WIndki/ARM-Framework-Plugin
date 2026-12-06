@@ -1,5 +1,11 @@
 import type { ReactNode } from "react";
-import { createContext, useContext, useLayoutEffect, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
 
 type Theme = "light" | "dark";
 const ThemeContext = createContext<{
@@ -8,14 +14,27 @@ const ThemeContext = createContext<{
 } | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() =>
-    localStorage.getItem("arm-theme") === "dark" ? "dark" : "light",
-  );
+  const [theme, setTheme] = useState<Theme>(() => {
+    try {
+      const saved = localStorage.getItem("arm-theme");
+      if (saved !== null) return saved === "dark" ? "dark" : "light";
+    } catch {
+      // 禁用本地存储时仍采用系统主题。
+    }
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  });
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem("arm-theme", theme);
+    try {
+      localStorage.setItem("arm-theme", theme);
+    } catch {
+      return;
+    }
   }, [theme]);
-  return <ThemeContext value={{ theme, setTheme }}>{children}</ThemeContext>;
+  const value = useMemo(() => ({ theme, setTheme }), [theme]);
+  return <ThemeContext value={value}>{children}</ThemeContext>;
 }
 
 export function useTheme() {

@@ -3,6 +3,8 @@ import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+export const workspaceGlobIgnore = ["**/.git/**", "**/node_modules/**"];
+
 export function hasErrorCode(error: unknown, code: string): boolean {
   return (
     error !== null &&
@@ -19,7 +21,7 @@ export async function retryFs<T>(action: () => Promise<T>): Promise<T> {
     } catch (cause) {
       if (
         attempt >= 6 ||
-        (!hasErrorCode(cause, "EPERM") && !hasErrorCode(cause, "EBUSY"))
+        !["EPERM", "EBUSY", "EACCES"].some((code) => hasErrorCode(cause, code))
       )
         throw cause;
       await delay(15 * (attempt + 1));
@@ -47,6 +49,7 @@ export async function writeTextAtomic(
     options.temporaryDirectory ?? path.dirname(filename),
     `${path.basename(filename)}.${randomUUID()}.tmp`,
   );
+  let failed = false;
   try {
     await writeFile(temporary, content, {
       flag: "wx",
@@ -55,8 +58,16 @@ export async function writeTextAtomic(
     if (options.replace === false)
       await retryFs(() => link(temporary, filename));
     else await retryFs(() => rename(temporary, filename));
+  } catch (cause) {
+    failed = true;
+    throw cause;
   } finally {
-    await retryFs(() => rm(temporary, { force: true }));
+    if (failed || options.replace === false)
+      await retryFs(() => rm(temporary, { force: true })).catch(
+        (cause: unknown) => {
+          if (!failed) throw cause;
+        },
+      );
   }
 }
 

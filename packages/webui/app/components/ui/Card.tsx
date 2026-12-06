@@ -1,14 +1,8 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-export function Card({
-  children,
-  className = "",
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
-  return <section className={"ui-card " + className}>{children}</section>;
+export function Card({ children }: { children: ReactNode }) {
+  return <section className="ui-card">{children}</section>;
 }
 
 export function CardHeader({
@@ -45,5 +39,5 @@ export function CardBody({
   children: ReactNode;
   className?: string;
 }) {
-  return <div className={"p-5 " + className}>{children}</div>;
+  return <div className={`p-5 ${className}`}>{children}</div>;
 }

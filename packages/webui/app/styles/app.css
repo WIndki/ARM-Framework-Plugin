@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 :root {
   color-scheme: light;
@@ -7,6 +6,7 @@
   --surface-card: #fff;
   --surface-subtle: #ecf1f1;
   --border-subtle: #dbe3e3;
+  --line: var(--border-subtle);
   --ink-primary: #152627;
   --ink-muted: #506567;
   --brand: #0f766e;
@@ -27,6 +27,7 @@
   --ink-primary: #edf7f5;
   --ink-muted: #a2b7ba;
   --brand: #64d8c7;
+  --brand-accent: #2dd4bf;
   --active: #6ed7a7;
   --superseded: #a4bdf1;
   --stale: #efbe72;
@@ -38,19 +39,17 @@
   --color-page: var(--surface-page);
   --color-card: var(--surface-card);
   --color-subtle: var(--surface-subtle);
-  --color-line: var(--border-subtle);
+  --color-line: var(--line);
   --color-ink: var(--ink-primary);
   --color-muted: var(--ink-muted);
   --color-brand: var(--brand);
-  --color-danger: var(--contradicted);
-  --color-danger-soft: color-mix(in srgb, var(--contradicted) 12%, transparent);
   --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {
   body {
     @apply min-h-screen bg-page font-sans text-ink antialiased;
-    scrollbar-color: var(--border-subtle) transparent;
+    scrollbar-color: var(--line) transparent;
     scrollbar-width: thin;
   }
   :focus-visible {
@@ -79,9 +78,6 @@
   .ui-button[data-variant="primary"]:hover:enabled {
     @apply bg-brand brightness-95;
   }
-  .ui-button[data-variant="danger"] {
-    @apply border-transparent bg-danger-soft text-danger;
-  }
   .ui-button[data-variant="ghost"] {
     @apply border-transparent bg-transparent;
   }
@@ -91,6 +87,13 @@
   .ui-card {
     @apply min-w-0 rounded-xl border border-line bg-card shadow-xs;
   }
+  .ui-alert {
+    --tone: var(--contradicted);
+    @apply wrap-anywhere rounded-lg border px-4 py-3 text-sm;
+    color: var(--ink-primary);
+    border-color: color-mix(in srgb, var(--tone) 40%, var(--border-subtle));
+    background-color: color-mix(in srgb, var(--tone) 12%, var(--surface-card));
+  }
   .ui-badge,
   .ui-medallion,
   .ui-toast {
@@ -99,22 +102,20 @@
   [data-tone="neutral"] {
     --tone: var(--ink-muted);
   }
-  [data-tone="active"],
   [data-tone="success"] {
     --tone: var(--active);
   }
-  [data-tone="superseded"] {
-    --tone: var(--superseded);
-  }
-  [data-tone="stale"] {
+  [data-tone="warning"] {
     --tone: var(--stale);
   }
-  [data-tone="contradicted"],
-  [data-tone="error"] {
+  [data-tone="danger"] {
     --tone: var(--contradicted);
   }
   [data-tone="downgraded"] {
     --tone: var(--downgraded);
+  }
+  [data-tone="info"] {
+    --tone: var(--superseded);
   }
   .ui-badge,
   .ui-medallion {
@@ -140,16 +141,20 @@
     @apply inline-flex max-w-full flex-wrap gap-1 rounded-lg border border-line bg-subtle p-1;
   }
   .ui-tabs button {
-    @apply flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium text-muted transition-colors;
+    @apply flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium text-muted transition-colors disabled:cursor-not-allowed disabled:opacity-50;
   }
   .ui-tabs button[aria-pressed="true"] {
     @apply bg-card text-brand shadow-xs;
   }
   .ui-search {
-    @apply flex w-full min-w-60 items-center gap-2 rounded-lg border border-line bg-card px-3 py-1 text-muted;
+    @apply flex w-full min-w-0 items-center gap-2 rounded-lg border border-line bg-card px-3 py-1 text-muted;
   }
-  .ui-search:focus-within {
-    @apply border-brand;
+  .ui-search:focus-within,
+  .console-scope-field:focus-within,
+  .console-field input:focus-visible,
+  .ui-select-trigger:focus-visible,
+  .ui-switch:focus-visible {
+    @apply border-brand ring-2 ring-brand/25;
   }
   .ui-search input {
     @apply min-h-7 min-w-0 flex-1 bg-transparent text-sm text-ink outline-none;
@@ -164,6 +169,13 @@
   .ui-drawer::backdrop {
     background: #0b1a2080;
   }
+  .ui-drawer > div,
+  .ui-select-menu,
+  .console-code,
+  .console-sidebar {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
   .ui-toasts {
     @apply pointer-events-none fixed right-4 bottom-4 z-50 grid max-w-[calc(100%-2rem)] gap-2;
   }
@@ -171,6 +183,7 @@
     @apply pointer-events-auto flex items-center gap-3 rounded-lg border border-line bg-card px-3 py-2 text-sm shadow-lg;
   }
   .ui-toast > svg {
+    @apply shrink-0;
     color: var(--tone);
   }
   .ui-table {
@@ -186,9 +199,6 @@
   .ui-table th button {
     @apply flex items-center gap-2;
   }
-  .ui-table [data-clickable="true"] {
-    @apply cursor-pointer transition-colors hover:bg-subtle;
-  }
   .ui-image {
     @apply grid w-40 gap-2 rounded-lg border border-line bg-subtle p-2 text-xs wrap-anywhere text-muted hover:border-brand;
   }
@@ -202,16 +212,66 @@
     @apply h-2 w-full overflow-hidden rounded-full;
     appearance: none;
     accent-color: var(--brand);
+    border: 0;
+    background: var(--surface-subtle);
   }
   .ui-progress::-webkit-progress-bar {
     background: var(--surface-subtle);
   }
-  .ui-progress::-webkit-progress-value,
+  .ui-progress::-webkit-progress-value {
+    background: var(--brand);
+  }
   .ui-progress::-moz-progress-bar {
     background: var(--brand);
   }
   .arm-markdown {
     @apply space-y-2 text-sm leading-relaxed wrap-anywhere;
+  }
+  .arm-markdown :is(h1, h2, h3, h4, h5, h6) {
+    @apply font-semibold text-ink;
+  }
+  .arm-markdown h1 {
+    @apply text-2xl;
+  }
+  .arm-markdown h2 {
+    @apply text-xl;
+  }
+  .arm-markdown h3 {
+    @apply text-lg;
+  }
+  .arm-markdown h4 {
+    @apply text-base;
+  }
+  .arm-markdown h5 {
+    @apply text-sm;
+  }
+  .arm-markdown h6 {
+    @apply text-xs;
+  }
+  .arm-markdown hr {
+    @apply my-3 border-line;
+  }
+  .arm-markdown ul {
+    @apply list-disc space-y-1 pl-5;
+  }
+  .arm-markdown ol {
+    @apply list-decimal space-y-1 pl-5;
+  }
+  .arm-markdown li {
+    @apply pl-1;
+  }
+  .arm-markdown blockquote {
+    @apply border-l-2 border-brand pl-3 text-muted;
+  }
+  .arm-markdown table {
+    @apply w-full border-collapse;
+  }
+  .arm-markdown th,
+  .arm-markdown td {
+    @apply border border-line px-2 py-1 text-left;
+  }
+  .arm-markdown a {
+    @apply text-brand underline underline-offset-2;
   }
   .arm-markdown code {
     @apply rounded bg-subtle px-1.5 py-0.5 font-mono text-xs;
@@ -292,16 +352,17 @@
     @apply sticky top-0 z-10 flex min-h-15 flex-wrap items-center gap-2 border-b border-line bg-card px-4 py-2 sm:px-6;
   }
   .console-scope {
-    @apply order-last grid w-full min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] items-center gap-2 md:order-0 md:flex-1;
+    @apply order-last flex w-full min-w-0 flex-wrap items-center gap-2 md:order-0 md:flex-1;
   }
   .console-scope-field {
+    flex: 1 1 12rem;
     @apply flex min-w-0 items-center gap-2 rounded-md border border-line bg-page px-2 text-muted;
   }
   .console-scope-field svg {
     @apply shrink-0;
   }
   .console-scope-field input {
-    @apply min-h-8 w-full min-w-0 bg-transparent text-xs text-ink;
+    @apply min-h-8 w-full min-w-0 bg-transparent text-xs text-ink outline-none;
   }
   .console-vault {
     @apply grid min-w-0 gap-5 xl:grid-cols-[15rem_minmax(0,1fr)];
@@ -309,11 +370,44 @@
   .console-field {
     @apply grid min-w-0 content-start gap-1.5 text-sm;
   }
-  .console-field > span {
+  .console-field > :is(label, span) {
     @apply font-medium;
   }
-  .console-field :is(input, select) {
-    @apply min-h-9 w-full min-w-0 rounded-md border border-line bg-card px-2 text-ink placeholder:text-muted;
+  .console-field input {
+    @apply min-h-9 w-full min-w-0 rounded-md border border-line bg-card px-2 text-ink outline-none placeholder:text-muted disabled:cursor-not-allowed disabled:bg-subtle disabled:opacity-50;
+  }
+  .ui-switch {
+    @apply inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-line bg-subtle p-0.5 outline-none transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .ui-switch[aria-checked="true"] {
+    @apply border-brand bg-brand;
+  }
+  .ui-switch-thumb {
+    @apply size-4 rounded-full bg-muted transition-transform duration-150;
+  }
+  .ui-switch[aria-checked="true"] .ui-switch-thumb {
+    @apply translate-x-5 bg-card;
+  }
+  .ui-select-trigger {
+    @apply flex min-h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-line bg-card px-2.5 text-left text-sm text-ink outline-none transition-colors hover:not-focus-visible:border-muted disabled:opacity-50;
+  }
+  .ui-select-trigger [data-open="true"] {
+    @apply rotate-180;
+  }
+  .ui-select-menu {
+    @apply absolute top-full right-0 left-0 z-40 mt-1 max-h-60 overflow-y-auto rounded-lg border border-line bg-card p-1 shadow-lg;
+  }
+  .ui-select-menu[data-above="true"] {
+    @apply top-auto bottom-full mt-0 mb-1;
+  }
+  .ui-select-option {
+    @apply flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm text-ink transition-colors;
+  }
+  .ui-select-option[aria-selected="true"] {
+    @apply bg-brand/8 font-medium text-brand;
+  }
+  .ui-select-option[data-active="true"] {
+    @apply bg-subtle;
   }
   .console-code {
     @apply max-h-144 overflow-auto rounded-lg border border-line bg-subtle p-4 font-mono text-xs leading-relaxed;
@@ -326,10 +420,13 @@
   }
   .console-section-title,
   .console-summary {
-    @apply flex items-center gap-2 font-semibold;
+    @apply flex w-fit items-center gap-2 font-semibold;
   }
   .console-summary {
-    @apply w-fit cursor-pointer;
+    @apply cursor-pointer;
+  }
+  .console-summary::-webkit-details-marker {
+    display: none;
   }
   .console-summary::after {
     content: "+";
@@ -371,7 +468,12 @@
     animation: none;
   }
   .ui-button,
-  .ui-tabs button {
+  .ui-tabs button,
+  .ui-select-trigger,
+  .ui-select-trigger svg,
+  .ui-select-option,
+  .ui-switch,
+  .ui-switch-thumb {
     transition: none;
   }
 }

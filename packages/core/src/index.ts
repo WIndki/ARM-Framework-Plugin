@@ -1,30 +1,47 @@
 export {
-  type ArmConfig,
-  type ArmConfigOverrides,
-  ArmConfigOverridesSchema,
-  ArmConfigSchema,
   loadArmConfig,
   loadArmConfigOverrides,
-  type ReasoningEffort,
-  ReasoningEffortSchema,
   resolveStateRoot,
   saveArmConfig,
 } from "@/config/arm-config";
-export { hasErrorCode, isContained, writeTextAtomic } from "@/fs/fs-utils";
-export { parseYamlRecord, stringifyYamlRecord } from "@/fs/yaml-utils";
-export { ArmHarness, type BatchReport } from "@/harness/arm-harness";
+export * from "@/contracts";
+export {
+  hasErrorCode,
+  isContained,
+  normalizedPath,
+  readOptionalText,
+  writeTextAtomic,
+} from "@/fs/fs-utils";
+export {
+  parseFrontmatter,
+  parseYamlRecord,
+  stringifyFrontmatter,
+  stringifyYamlRecord,
+} from "@/fs/yaml-utils";
+export {
+  hasHostPackage,
+  inspectLocalHosts,
+  isArmHookCommand,
+  isArmOpenClawPath,
+  isClaudeArmPluginKey,
+  isOpenClawArmKey,
+  readDshArmDependencies,
+  readDshProfileBundles,
+  resolveHostDirectory,
+  resolveHostTarget,
+  supportsWorkspaceHost,
+} from "@/hosts/host-registry";
+export type { HostDirectoryOptions } from "@/hosts/host-registry-schema";
 export {
   AiSdkMemorizerRunner,
   buildMemorizerProviderOptions,
   testMemorizerConnection,
 } from "@/memorizer/ai-sdk-runner";
 export { MemorizerAgent } from "@/memorizer/memorizer-agent";
-export {
-  type MemorizerRunInput,
-  type MemorizerRunner,
-  type MemorizerRunResult,
-  type TokenUsage,
-  TokenUsageSchema,
+export type {
+  MemorizerRunInput,
+  MemorizerRunner,
+  MemorizerRunResult,
 } from "@/memorizer/memorizer-runner";
 export {
   createMemorizerTools,
@@ -37,87 +54,69 @@ export {
   type ReadFileResult,
   ReadFileSchema,
 } from "@/memorizer/tools";
+export {
+  resolveArmCliEntrypoint,
+  resolveArmCommand,
+  resolveExecutable,
+  windowsBatchArguments,
+} from "@/runtime/arm-command";
 export { ArmRuntime, type ArmRuntimeOptions } from "@/runtime/arm-runtime";
-export { AsyncScheduler } from "@/runtime/async-scheduler";
 export { ArmDaemon, type TrajectoryReaderFactory } from "@/runtime/daemon";
-export { ArmDaemonClient } from "@/runtime/daemon-client";
+export {
+  ArmDaemonClient,
+  type ArmDaemonClientOptions,
+} from "@/runtime/daemon-client";
 export {
   type DaemonInfo,
   DaemonInfoSchema,
-  type DrainRequest,
-  DrainRequestSchema,
   type NotifyTrajectoryRequest,
   NotifyTrajectoryRequestSchema,
   type PullDeltaRequest,
   PullDeltaRequestSchema,
-  type RuntimeStatus,
-  RuntimeStatusSchema,
-  type WorkspaceRequest,
-  WorkspaceRequestSchema,
 } from "@/runtime/daemon-protocol";
-export { DeltaSynchronizer } from "@/runtime/delta-synchronizer";
-export {
-  type HookRegistryLike,
-  readBoundedJsonInput,
-  resolveArmCliEntrypoint,
-} from "@/runtime/hook-utils";
-export {
-  SemanticChangelog,
-  type SemanticChangelogEntry,
-  SemanticChangelogEntrySchema,
-} from "@/runtime/semantic-changelog";
+export { stripArmDeltaBlocks } from "@/runtime/delta-synchronizer";
+export { readBoundedJsonInput } from "@/runtime/hook-utils";
+export { RuntimeSessions } from "@/runtime/runtime-sessions";
+export { SemanticChangelog } from "@/runtime/semantic-changelog";
 export { StateStore } from "@/runtime/state-store";
 export {
-  type RuntimeDiagnostics,
-  RuntimeDiagnosticsSchema,
   sanitizeErrorMessage,
   summarizeRuntimeDiagnostics,
   TelemetryCollector,
-  type TelemetryRecord,
-  TelemetryRecordSchema,
 } from "@/runtime/telemetry";
-export { WriterLock } from "@/runtime/writer-lock";
+export {
+  drainWorkspace,
+  readWorkspaceStatus,
+  readWorkspaceTelemetry,
+  verifyWorkspaceReadonly,
+} from "@/runtime/workspace-control";
 export {
   type JsonlLineNormalizer,
   JsonlTrajectoryReader,
   normalizeJsonlRecord,
+  TrajectoryTextLimitError,
   validateTrajectoryUnitRef,
 } from "@/trajectory/jsonl-reader";
 export {
-  asRecord,
   normalizeMessageBlocks,
-  type UnknownRecord,
+  normalizeStandardMessageRecord,
 } from "@/trajectory/message-normalizer";
 export type { NativeTrajectoryReader } from "@/trajectory/native-reader";
 export {
-  type HandoffSummary,
-  HandoffSummarySchema,
+  asRecord,
   type MultimodalPart,
   MultimodalPartSchema,
   type NormalizedTrajectoryEntry,
   NormalizedTrajectoryEntrySchema,
-  type SemanticChange,
-  SemanticChangeSchema,
-  type SemanticStatus,
-  SemanticStatusSchema,
-  type TrajectoryCursor,
-  TrajectoryCursorSchema,
   type TrajectoryRef,
   TrajectoryRefSchema,
   type VerificationError,
-  type VerificationErrorCode,
-  VerificationErrorCodeSchema,
   VerificationErrorSchema,
-  type VerificationResult,
-  VerificationResultSchema,
   type WorkspaceSchedulerState,
   WorkspaceSchedulerStateSchema,
 } from "@/types/domain";
 export {
-  type MemoryBlock,
-  type ParsedMemoryDocument,
-  type ParsedTrajectoryRef,
-  type ParsedWikilink,
+  archiveFilenamePattern,
   parseMemoryDocument,
 } from "@/vault/memory-document";
 export {

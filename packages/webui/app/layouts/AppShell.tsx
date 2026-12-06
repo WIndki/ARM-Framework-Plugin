@@ -1,3 +1,4 @@
+import { SessionIdSchema } from "@windki/arm-core/contracts";
 import {
   Activity,
   BookOpen,
@@ -17,13 +18,15 @@ import {
   Sun,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useState } from "react";
-import { Badge } from "@/app/components/ui/Badge";
-import { Button } from "@/app/components/ui/Button";
-import { Drawer } from "@/app/components/ui/Drawer";
-import { useI18n } from "@/app/lib/i18n";
-import { useTheme } from "@/app/lib/theme";
-import type { StatusResponse } from "@/app/lib/types";
+import { useId, useState } from "react";
+import type { StatusResponse } from "@/contracts";
+import { formatZodError } from "@/validation";
+import { Alert } from "../components/ui/Alert";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { Drawer } from "../components/ui/Drawer";
+import { useI18n } from "../lib/i18n";
+import { useTheme } from "../lib/theme";
 
 const groups = [
   {
@@ -77,6 +80,14 @@ export function AppShell({
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
   const online = status?.diagnostics.daemonRunning;
+  const version = status ? `v${status.committedVersion}` : undefined;
+  const daemonLabel = t(
+    online === undefined
+      ? "daemonUnknown"
+      : online
+        ? "daemonOnline"
+        : "daemonOffline",
+  );
   const navigation = (rail: boolean) => (
     <nav aria-label={t("navigation")} className="grid gap-5">
       {groups.map(({ label, items }) => (
@@ -110,7 +121,11 @@ export function AppShell({
   return (
     <div className="console-shell" data-rail={collapsed}>
       <aside className="console-sidebar" aria-label="ARM Memory">
-        <div className="mb-7 flex items-center gap-2">
+        <div
+          className={
+            collapsed ? "mb-7 self-center" : "mb-7 flex items-center gap-2"
+          }
+        >
           <span className="ui-medallion">
             <Database size={18} aria-hidden />
           </span>
@@ -130,7 +145,7 @@ export function AppShell({
         </div>
         {collapsed && (
           <Button
-            className="mb-4"
+            className="mb-4 self-center"
             variant="ghost"
             size="sm"
             icon={PanelLeftOpen}
@@ -141,16 +156,19 @@ export function AppShell({
         )}
         {navigation(collapsed)}
         <div
-          className="mt-auto grid justify-items-start gap-2 border-t border-line pt-4"
-          title={t(online ? "daemonOnline" : "daemonOffline")}
+          className={`mt-auto grid min-w-0 gap-2 border-t border-line pt-4 ${collapsed ? "justify-items-center" : "justify-items-start"}`}
+          title={daemonLabel}
         >
-          <Badge icon={Activity} tone={online ? "active" : "neutral"}>
+          <Badge icon={Activity} tone={online ? "success" : "neutral"}>
             <span className={collapsed ? "sr-only" : undefined}>
-              {t(online ? "daemonOnline" : "daemonOffline")}
+              {daemonLabel}
             </span>
           </Badge>
-          <span className="px-2 font-mono text-xs text-muted">
-            {status ? "v" + status.committedVersion : "–"}
+          <span
+            className="max-w-full truncate font-mono text-xs text-muted"
+            title={version}
+          >
+            {version ?? "–"}
           </span>
         </div>
       </aside>
@@ -229,12 +247,23 @@ function ScopeForm({
   const { t } = useI18n();
   const [path, setPath] = useState(workspace);
   const [id, setId] = useState(session);
+  const [error, setError] = useState<string>();
+  const errorId = useId();
   return (
     <form
       className="console-scope"
       onSubmit={(event) => {
         event.preventDefault();
-        onScope(path.trim(), id.trim());
+        const result = SessionIdSchema.optional().safeParse(
+          id.trim() || undefined,
+          { error: () => t("invalidSessionId") },
+        );
+        if (!result.success) {
+          setError(formatZodError(result.error));
+          return;
+        }
+        setError(undefined);
+        onScope(path.trim(), result.data ?? "");
       }}
     >
       <label className="console-scope-field">
@@ -252,10 +281,14 @@ function ScopeForm({
         <span className="sr-only">{t("session")}</span>
         <input
           value={id}
-          onChange={(event) => setId(event.target.value)}
+          onChange={(event) => {
+            setId(event.target.value);
+            setError(undefined);
+          }}
           placeholder={t("optionalSession")}
           title={t("optionalSession")}
-          pattern="[A-Za-z0-9_\-]+"
+          aria-invalid={error !== undefined}
+          aria-describedby={error ? errorId : undefined}
         />
       </label>
       <Button
@@ -265,6 +298,11 @@ function ScopeForm({
       >
         {t("apply")}
       </Button>
+      {error && (
+        <div className="w-full" id={errorId}>
+          <Alert>{error}</Alert>
+        </div>
+      )}
     </form>
   );
 }
