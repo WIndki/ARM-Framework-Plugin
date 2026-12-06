@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ARM · Memory in the Background</title>
+  <meta name="description" content="Memory in the Background: Asynchronous Reasoner–Memorizer Framework for Long-Horizon Agents (KDD 2027).">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script>
+    try {
+      var saved = localStorage.getItem("arm-theme");
+      document.documentElement.dataset.theme = saved === "dark" ? "dark" : "light";
+    } catch (e) {
+      document.documentElement.dataset.theme = "light";
+    }
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="hud" id="hud">
+    <div class="hud-in">
+      <a class="wordmark" href="#top" aria-label="ARM home">
+        <svg class="mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <path d="M4 9.5H24" stroke="var(--blue)" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M4 18.5H17.5" stroke="var(--green)" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M18.5 18.5C21.5 18.5 22.8 16 22.8 12.2" stroke="var(--amber)" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="8.5" cy="9.5" r="2.8" fill="var(--blue)"/>
+          <circle cx="13.5" cy="18.5" r="2.8" fill="var(--green)"/>
+          <circle cx="22.8" cy="12" r="2.3" fill="var(--amber)"/>
+        </svg>
+        <span>ARM</span>
+      </a>
+      <nav class="hud-nav" id="hud-nav" aria-label="Primary navigation">
+        <a href="#problem" data-i18n="nav.problem">Problem</a>
+        <a href="#playground" data-i18n="nav.playground">Playground</a>
+        <a href="#results" data-i18n="nav.results">Experiments</a>
+        <a href="#case-study" data-i18n="nav.case">Case Study</a>
+        <a href="#plugin" data-i18n="nav.plugin">Plugin</a>
+        <a href="#cite" data-i18n="nav.cite">Cite</a>
+      </nav>
+      <div class="hud-actions">
+        <a class="nav-pill" href="https://github.com/WIndki/ARM-Framework-Plugin" target="_blank" rel="noopener">
+          <i data-lucide="github" class="ic sm"></i> <span data-i18n="nav.github">GitHub</span>
+        </a>
+        <button class="lang-btn" id="lang-toggle" type="button" aria-label="Switch language">
+          <i data-lucide="languages" class="ic sm"></i>
+          <span id="lang-label">中文</span>
+        </button>
+        <button class="theme-btn" id="theme-toggle" type="button" aria-label="Switch color theme">
+          <span id="theme-icon-wrap"><i data-lucide="moon" class="ic sm"></i></span>
+          <span id="theme-label">Dark</span>
+        </button>
+        <button class="menu-btn" id="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open section menu">
+          <i data-lucide="menu" class="ic sm"></i>
+        </button>
+      </div>
+    </div>
+    <div class="mobile-drawer" id="mobile-drawer" hidden>
+      <a href="#problem" data-i18n="nav.problem">Problem</a>
+      <a href="#playground" data-i18n="nav.playground">Playground</a>
+      <a href="#results" data-i18n="nav.results">Experiments</a>
+      <a href="#case-study" data-i18n="nav.case">Case Study</a>
+      <a href="#plugin" data-i18n="nav.plugin">Plugin</a>
+      <a href="#cite" data-i18n="nav.cite">Cite</a>
+    </div>
+    <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+  </header>
+
+  <main id="main">
+    <!-- ═══════════════════════════ HERO ═══════════════════════════ -->
+    <section class="hero" id="top" aria-labelledby="paper-title">
+      <div class="hero-ambient" aria-hidden="true"></div>
+      <div class="wrap hero-in">
+        <p class="eyebrow rv in">
+          <span class="venue-badge"><i data-lucide="sparkles" class="ic xs"></i> KDD 2027</span>
+          <span class="sep">·</span>
+          <span data-i18n="hero.eyebrow">Asynchronous Reasoner–Memorizer Framework</span>
+        </p>
+
+        <h1 class="paper-title rv in d1" id="paper-title">
+          <span class="brand-grad" data-i18n="hero.title">Memory in the Background</span>
+        </h1>
+
+        <p class="paper-subtitle rv in d1" data-i18n="hero.subtitle">
+          Asynchronous Reasoner–Memorizer Framework for Long-Horizon Agents
+        </p>
+
+        <div class="authors-block rv in d1" aria-label="Authors and affiliations">
+          <p class="author-list">
+            <span>Jiawei Wang<sup>1</sup>,</span>
+            <span>Mianjia Huang<sup>2</sup>,</span>
+            <span>Zheqi Lv<sup>3</sup>,</span>
+            <span>Yuquan Le<sup>4</sup>,</span>
+            <span>Junfeng Fang<sup>1</sup>,</span>
+            <span>Ziyuan Wang<sup>5</sup>,</span>
+            <span>Qiwei Ma<sup>5</sup>,</span>
+            <span>Shaozu Yuan<sup>6</sup>,</span>
+            <span>Xueqi Li<sup>2*</sup>,</span>
+            <span>Zhe Quan<sup>5</sup>,</span>
+            <span>Tat-Seng Chua<sup>1</sup></span>
+          </p>
+          <p class="affil-list">
+            <span><sup>1</sup>National University of Singapore</span>
+            <span><sup>2</sup>Shenzhen University</span>
+            <span><sup>3</sup>Cornell University</span>
+            <span><sup>4</sup>Hunan Normal University</span>
+            <span><sup>5</sup>Hunan University</span>
+            <span><sup>6</sup>Meituan</span>
+          </p>
+          <p class="author-footnote"><sup>*</sup>Corresponding author.</p>
+        </div>
+
+        <div class="hero-cta rv in d2">
+          <button class="btn primary" type="button" id="paper-placeholder-btn">
+            <i data-lucide="file-text" class="ic"></i>
+            <span data-i18n="hero.paperBtn">Paper</span> <span class="pill-soon">KDD 2027</span>
+          </button>
+          <a class="btn" href="https://github.com/WIndki/ARM-Framework-Plugin" target="_blank" rel="noopener">
+            <i data-lucide="github" class="ic"></i>
+            <span data-i18n="hero.github">GitHub</span>
+          </a>
+          <a class="btn glass-green" href="#playground">
+            <i data-lucide="bot" class="ic"></i>
+            <span data-i18n="hero.tryPg">Try Playground</span>
+          </a>
+          <a class="btn" href="#cite">
+            <i data-lucide="quote" class="ic"></i>
+            <span data-i18n="hero.bibtex">BibTeX</span>
+          </a>
+        </div>
+
+        <!-- Apple-Style One-Line Plugin Install Bar -->
+        <div class="install-dock rv in d2" id="install-dock" aria-label="One-line plugin installer">
+          <div class="install-dock-head">
+            <span class="install-badge"><i data-lucide="terminal" class="ic xs"></i> <span data-i18n="install.badge">One-line install · v0.1.2</span></span>
+            <div class="seg-control" id="install-tabs" role="tablist" aria-label="Install method">
+              <button type="button" role="tab" aria-selected="true" class="seg active" data-install="unix" data-i18n="install.tabUnix">macOS / Linux</button>
+              <button type="button" role="tab" aria-selected="false" class="seg" data-install="win" data-i18n="install.tabWin">Windows (PS7)</button>
+              <button type="button" role="tab" aria-selected="false" class="seg" data-install="npm" data-i18n="install.tabNpm">npm</button>
+            </div>
+          </div>
+          <div class="install-cmd-row">
+            <span class="install-prompt" id="install-prompt">$</span>
+            <code class="install-cmd-code" id="install-cmd">curl -fsSL https://raw.githubusercontent.com/WIndki/ARM-Framework-Plugin/main/scripts/install.sh | sh</code>
+            <button type="button" class="install-copy-btn" id="install-copy-btn">
+              <i data-lucide="copy" class="ic xs"></i> <span id="install-copy-lbl" data-i18n="install.copy">Copy</span>
+            </button>
+          </div>
+          <div class="install-host-row">
+            <span class="install-req">Node.js ≥ 22.15</span>
+            <div class="host-pills">
+              <span class="host-pill">DSH NEXT</span>
+              <span class="host-pill">Codex CLI</span>
+              <span class="host-pill">Claude Code</span>
+              <span class="host-pill soon">OpenClaw · Soon</span>
+              <span class="host-pill soon">Hermes · Soon</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Three Iconic Pillar Cards -->
+        <ul class="claim-grid rv in d3" aria-label="Core innovations">
+          <li class="claim-card">
+            <div class="claim-head">
+              <div class="claim-icon blue"><i data-lucide="workflow" class="ic"></i></div>
+              <h3 data-i18n="pillar.1.title">Reasoning–Memory Decoupling</h3>
+            </div>
+            <p class="claim-sub" data-i18n-html="pillar.1.sub">Foreground <strong>Reasoner</strong> solves tasks in a compact context while a background <strong>Memorizer</strong> organizes memory asynchronously.</p>
+          </li>
+          <li class="claim-card">
+            <div class="claim-head">
+              <div class="claim-icon amber"><i data-lucide="shield-check" class="ic"></i></div>
+              <h3 data-i18n="pillar.2.title">Provenance Verification</h3>
+            </div>
+            <p class="claim-sub" data-i18n-html="pillar.2.sub">Deterministic <strong>Harness</strong> checks every source link before commit — <strong>0 / 1,000</strong> incorrect entries in audit.</p>
+          </li>
+          <li class="claim-card">
+            <div class="claim-head">
+              <div class="claim-icon green"><i data-lucide="git-compare-arrows" class="ic"></i></div>
+              <h3 data-i18n="pillar.3.title">Delta Synchronization</h3>
+            </div>
+            <p class="claim-sub" data-i18n-html="pillar.3.sub">Syncs only changed semantic facts (Δt) to the <strong>Reasoner</strong> — <strong>67.5%</strong> at 100 sessions &amp; <strong>−49.1%</strong> streaming runtime.</p>
+          </li>
+        </ul>
+
+        <!-- Interactive Figure 1: Teaser Chart with Glassmorphism Callouts -->
+        <div class="apple-card teaser-plate rv" aria-labelledby="teaser-title">
+          <div class="plate-header">
+            <div>
+              <span class="fig-badge"><i data-lucide="trending-up" class="ic sm"></i> <span data-i18n="teaser.badge">Figure 1 · LongMemEval-S (5 to 100 Cumulative Sessions)</span></span>
+              <h2 class="plate-title" id="teaser-title" data-i18n="teaser.title">Why accuracy drops over long horizons — and how ARM holds up</h2>
+            </div>
+            <div class="legend-toggles" id="teaser-legend" role="group" aria-label="Toggle curves">
+              <button type="button" class="legend-chip active" data-series="ARM"><i class="swatch blue"></i>ARM (Ours)</button>
+              <button type="button" class="legend-chip active" data-series="Full-Context"><i class="swatch orange"></i>Full-Context</button>
+              <button type="button" class="legend-chip active" data-series="In-Context"><i class="swatch teal"></i>In-Context Memory Management</button>
+            </div>
+          </div>
+          <div class="teaser-stage-wrap">
+            <div class="svg-stage" id="teaser-chart"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════ 01 PROBLEM & PRINCIPLE ═══════════════════════════ -->
+    <section class="sec sec-tint" id="problem" aria-labelledby="problem-title">
+      <div class="wrap">
+        <div class="sec-head rv">
+          <span class="sec-no" data-i18n="problem.eyebrow">01 · The Problem</span>
+          <h2 id="problem-title" data-i18n="problem.title">Why memory shouldn't live inside your context.</h2>
+        </div>
+
+        <!-- Visual 3-Paradigm Context Window Comparison (Visual-First, Zero Prose Bloat) -->
+        <div class="paradigm-grid rv" aria-label="Visual comparison of three memory paradigms">
+          <div class="paradigm-card">
+            <div class="p-head">
+              <span class="p-icon orange"><i data-lucide="app-window" class="ic"></i></span>
+              <div class="p-meta">
+                <h3>Full-Context</h3>
+                <span class="p-sub" data-i18n="problem.full.sub">Long-Context Degradation</span>
+              </div>
+              <div class="p-score-wrap">
+                <strong class="p-score orange">48.2%</strong>
+                <span class="p-score-lbl" data-i18n="problem.metricLbl">100-session acc.</span>
+              </div>
+            </div>
+            <div class="ctx-vis">
+              <div class="ctx-row">
+                <span class="ctx-lbl"><i data-lucide="bot" class="ic xs"></i> Reasoner</span>
+                <div class="ctx-bar-box">
+                  <div class="seg-block hist-fade" style="width:76%">Turn 1 · … · Turn 100</div>
+                  <div class="seg-block task" style="width:24%">Task</div>
+                </div>
+              </div>
+              <div class="ctx-row">
+                <span class="ctx-lbl"><i data-lucide="database" class="ic xs"></i> Background</span>
+                <div class="ctx-bar-box empty">—</div>
+              </div>
+            </div>
+            <div class="ctx-tok-foot">
+              <span data-i18n="problem.tokLbl">Prompt load</span>
+              <strong>455K tokens</strong>
+            </div>
+          </div>
+
+          <div class="paradigm-card">
+            <div class="p-head">
+              <span class="p-icon red"><i data-lucide="blocks" class="ic"></i></span>
+              <div class="p-meta">
+                <h3>In-Context</h3>
+                <span class="p-sub" data-i18n="problem.in.sub">Context Competition</span>
+              </div>
+              <div class="p-score-wrap">
+                <strong class="p-score red">37.8%</strong>
+                <span class="p-score-lbl" data-i18n="problem.metricLbl">100-session acc.</span>
+              </div>
+            </div>
+            <div class="ctx-vis">
+              <div class="ctx-row">
+                <span class="ctx-lbl"><i data-lucide="bot" class="ic xs"></i> Reasoner</span>
+                <div class="ctx-bar-box">
+                  <div class="seg-block tool-jam" style="width:24%">save()</div>
+                  <div class="seg-block task" style="width:20%">Task</div>
+                  <div class="seg-block tool-jam" style="width:26%">edit()</div>
+                  <div class="seg-block tool-jam" style="width:30%">search()</div>
+                </div>
+              </div>
+              <div class="ctx-row">
+                <span class="ctx-lbl"><i data-lucide="lock" class="ic xs"></i> Background</span>
+                <div class="ctx-bar-box empty" data-i18n="problem.in.mem">Coupled in same prompt</div>
+              </div>
+            </div>
+            <div class="ctx-tok-foot">
+              <span data-i18n="problem.tokLbl">Prompt load</span>
+              <strong>496K tokens</strong>
+            </div>
+          </div>
+
+          <div class="paradigm-card ours">
+            <div class="p-head">
+              <span class="p-icon blue"><i data-lucide="workflow" class="ic"></i></span>
+              <div class="p-meta">
+                <h3>ARM (Ours)</h3>
+                <span class="p-sub" data-i18n="problem.arm.sub">Reasoning–Memory Decoupling</span>
+              </div>
+              <div class="p-score-wrap">
+                <strong class="p-score green">67.5%</strong>
+                <span class="p-score-lbl" data-i18n="problem.metricLbl">100-session acc.</span>
+              </div>
+            </div>
+            <div class="ctx-vis">
+              <div class="ctx-row">
+                <span class="ctx-lbl"><i data-lucide="bot" class="ic xs"></i> Reasoner</span>
+                <div class="ctx-bar-box">
+                  <div class="seg-block task" style="width:32%">Task</div>
+                  <div class="seg-block delta" style="width:20%">+ Δt</div>
+                  <div class="seg-block free" style="width:48%">Free Context</div>
+                </div>
+              </div>
+              <div class="ctx-row">
+                <span class="ctx-lbl"><i data-lucide="database-zap" class="ic xs"></i> Background</span>
+                <div class="ctx-bar-box">
+                  <div class="seg-block bg-mem" style="width:56%">Memorizer</div>
+                  <div class="seg-block bg-har" style="width:44%">Harness ✓</div>
+                </div>
+              </div>
+            </div>
+            <div class="ctx-tok-foot">
+              <span data-i18n="problem.tokLbl">Prompt load</span>
+              <strong>186K fg · 365K total</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Table 1 -->
+        <div class="apple-card rv" style="margin-top:28px;">
+          <div class="plate-header">
+            <div>
+              <span class="fig-badge"><i data-lucide="layers-3" class="ic sm"></i> <span data-i18n="table1.badge">Table 1 · Related Work</span></span>
+              <h3 class="plate-title" data-i18n="table1.title">Four Operational Criteria Across Agent Memory Systems</h3>
+            </div>
+            <div class="filter-pills" id="matrix-filter" role="group" aria-label="Filter memory systems">
+              <button type="button" class="pill active" data-filter="all">All (8)</button>
+              <button type="button" class="pill" data-filter="Coupled">Coupled (5)</button>
+              <button type="button" class="pill" data-filter="Decoupled">Decoupled (3)</button>
+            </div>
+          </div>
+          <div class="table-scroll table-full">
+            <table class="acad-table" id="comparison-table">
+              <thead>
+                <tr>
+                  <th scope="col">System</th>
+                  <th scope="col">Paradigm</th>
+                  <th scope="col" class="center"><span class="th-ic"><i data-lucide="workflow" class="ic sm"></i> Decoupling</span></th>
+                  <th scope="col" class="center"><span class="th-ic"><i data-lucide="shield-check" class="ic sm"></i> Provenance</span></th>
+                  <th scope="col" class="center"><span class="th-ic"><i data-lucide="git-compare-arrows" class="ic sm"></i> Freshness</span></th>
+                  <th scope="col" class="center"><span class="th-ic"><i data-lucide="zap" class="ic sm"></i> Training-Free</span></th>
+                </tr>
+              </thead>
+              <tbody id="comparison-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════ 02 INTERACTIVE ARM PLAYGROUND ═══════════════════════════ -->
+    <section class="sec" id="playground" aria-labelledby="pg-title">
+      <div class="wrap">
+        <div class="sec-head rv">
+          <span class="sec-no" data-i18n="pg.eyebrow">02 · Interactive Playground</span>
+          <h2 id="pg-title" data-i18n="pg.title">Build, verify, and sync memory step by step.</h2>
+          <p class="sec-sub" data-i18n="pg.sub">Switch modes, trigger an event, or click any Fact card to trace its source.</p>
+        </div>
+
+        <div class="pg-shell rv" id="pg-root" data-mode="arm">
+          <div class="pg-topbar">
+            <div class="mode-switch" role="tablist" aria-label="Memory paradigm">
+              <button type="button" role="tab" aria-selected="true" class="mode-btn active" data-mode="arm">
+                <i data-lucide="workflow" class="ic sm"></i> ARM
+              </button>
+              <button type="button" role="tab" aria-selected="false" class="mode-btn" data-mode="incontext">
+                <i data-lucide="blocks" class="ic sm"></i> In-Context
+              </button>
+              <button type="button" role="tab" aria-selected="false" class="mode-btn" data-mode="sync">
+                <i data-lucide="lock" class="ic sm"></i> ARM-Sync
+              </button>
+            </div>
+            <div class="pg-top-right">
+              <button type="button" class="pg-util-btn" id="pg-auto-btn" aria-pressed="false">
+                <i data-lucide="play" class="ic sm"></i> <span>Auto Play</span>
+              </button>
+              <button type="button" class="pg-util-btn" id="pg-reset-btn">
+                <i data-lucide="rotate-ccw" class="ic sm"></i> <span>Reset</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Plain-Language Scenario Actions (Paper Section 2.2–2.5) -->
+          <div class="pg-action-deck" role="group" aria-label="Interactive simulation actions">
+            <button type="button" class="act-btn act-green" id="act-add">
+              <span class="act-ic"><i data-lucide="plus-circle" class="ic sm"></i></span>
+              <span class="act-txt"><strong data-i18n="pg.act.add.title">New preference</strong><small data-i18n="pg.act.add.sub">Add memory · Incremental compression</small></span>
+            </button>
+            <button type="button" class="act-btn act-amber" id="act-update">
+              <span class="act-ic"><i data-lucide="git-pull-request-arrow" class="ic sm"></i></span>
+              <span class="act-txt"><strong data-i18n="pg.act.update.title">Update existing fact</strong><small data-i18n="pg.act.update.sub">Revise status · active → superseded</small></span>
+            </button>
+            <button type="button" class="act-btn act-blue" id="act-query">
+              <span class="act-ic"><i data-lucide="message-square-code" class="ic sm"></i></span>
+              <span class="act-txt"><strong data-i18n="pg.act.query.title">Ask the agent</strong><small data-i18n="pg.act.query.sub">Reasoner query · Trace provenance</small></span>
+            </button>
+            <button type="button" class="act-btn act-red" id="act-fault">
+              <span class="act-ic"><i data-lucide="shield-alert" class="ic sm"></i></span>
+              <span class="act-txt"><strong data-i18n="pg.act.fault.title">Test hallucination</strong><small data-i18n="pg.act.fault.sub">Invalid candidate · Provenance gate</small></span>
+            </button>
+          </div>
+
+          <!-- Interactive 6-Step Runtime Pipeline Timeline (Paper Section 2.5 / Figure 2) -->
+          <div class="pg-pipeline" id="pg-pipeline" role="group" aria-label="ARM runtime pipeline timeline">
+            <button type="button" class="pipe-step" data-pstep="1"><span class="p-num">1</span><span>Reasoner</span></button>
+            <span class="pipe-sep" aria-hidden="true">→</span>
+            <button type="button" class="pipe-step" data-pstep="2"><span class="p-num">2</span><span>Trajectory</span></button>
+            <span class="pipe-sep" aria-hidden="true">→</span>
+            <button type="button" class="pipe-step" data-pstep="3"><span class="p-num">3</span><span>Episodic Memory</span></button>
+            <span class="pipe-sep" aria-hidden="true">→</span>
+            <button type="button" class="pipe-step" data-pstep="4"><span class="p-num">4</span><span>Semantic Memory</span></button>
+            <span class="pipe-sep" aria-hidden="true">→</span>
+            <button type="button" class="pipe-step" data-pstep="5"><span class="p-num">5</span><span>Provenance Verification</span></button>
+            <span class="pipe-sep" aria-hidden="true">→</span>
+            <button type="button" class="pipe-step" data-pstep="6"><span class="p-num">6</span><span>Delta Synchronization</span></button>
+            <div class="pipe-controls">
+              <button type="button" class="pipe-nav-btn" id="pg-step-prev" aria-label="Previous pipeline stage" title="Previous stage">
+                <i data-lucide="chevron-left" class="ic xs"></i>
+              </button>
+              <span class="pipe-hint" id="pg-pipe-hint">6 / 6</span>
+              <button type="button" class="pipe-nav-btn" id="pg-step-next" aria-label="Next pipeline stage" title="Next stage">
+                <i data-lucide="chevron-right" class="ic xs"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Plain-Language Live Narrator Banner -->
+          <div class="pg-narrator" id="pg-narrator" aria-live="polite">
+            <span class="pg-narrator-pill"><i data-lucide="sparkles" class="ic xs"></i> <span data-i18n="pg.narrator.lbl">What is happening</span></span>
+            <span class="pg-narrator-text" id="pg-narrator-text">Step 6 · Done: Meeting time updated from 9:00 AM (superseded) to 3:00 PM (active), verified against Turns 3–4, and synced as a compact delta to the foreground Reasoner.</span>
+          </div>
+
+          <!-- Visual Interactive Stage -->
+          <div class="pg-stage" id="pg-stage">
+            <svg class="pg-wires" id="pg-wires" aria-hidden="true"></svg>
+
+            <!-- Clean 3-Part Top Row: User Input → Foreground Reasoner ← Deterministic Harness -->
+            <div class="pg-top-strip">
+              <!-- User Input Zone -->
+              <div class="pg-zone zone-user" id="zone-user">
+                <div class="zone-head">
+                  <div class="zone-title">
+                    <span class="z-ic slate"><i data-lucide="user" class="ic sm"></i></span>
+                    <div>
+                      <h3 data-i18n="pg.user.title">User Input</h3>
+                      <span class="zone-sub" data-i18n="pg.user.sub">Incoming message</span>
+                    </div>
+                  </div>
+                  <span class="turn-pill" id="pg-turn-pill">Turn #4</span>
+                </div>
+                <div class="user-msg-box" id="pg-user-msg"></div>
+              </div>
+
+              <!-- Foreground Reasoner Zone -->
+              <div class="pg-zone zone-reasoner" id="zone-reasoner">
+                <div class="zone-lock-overlay" id="zone-lock" hidden>
+                  <i data-lucide="lock" class="ic"></i>
+                  <strong>ARM-Sync · Waiting for pending memory updates to commit…</strong>
+                </div>
+                <div class="zone-head">
+                  <div class="zone-title">
+                    <span class="z-ic blue"><i data-lucide="bot" class="ic sm"></i></span>
+                    <div>
+                      <h3 data-i18n="pg.reasoner.title">Reasoner</h3>
+                      <span class="zone-sub" data-i18n="pg.reasoner.sub">Working Memory (H)</span>
+                    </div>
+                  </div>
+                  <div class="zone-metrics">
+                    <span class="fg-state-pill active" id="pg-fg-state"><i class="fg-dot"></i><span>Non-Blocking</span></span>
+                    <div class="ctx-pill" id="pg-ctx-pill"><i data-lucide="blocks" class="ic xs"></i> <strong id="pg-ctx-val">26%</strong></div>
+                    <div class="ctx-mini-bar"><div class="ctx-mini-fill" id="pg-ctx-bar" style="width:26%"></div></div>
+                  </div>
+                </div>
+                <div class="reasoner-inline">
+                  <div class="qa-line" id="pg-qa-content"></div>
+                  <div class="working-slots" id="pg-working-slots" aria-label="Working memory items"></div>
+                </div>
+              </div>
+
+              <!-- Deterministic Harness Bridge Zone -->
+              <div class="pg-zone zone-harness" id="zone-harness">
+                <div class="zone-head">
+                  <div class="zone-title">
+                    <span class="z-ic amber"><i data-lucide="shield-check" class="ic sm"></i></span>
+                    <div>
+                      <h3 data-i18n="pg.harness.title">Harness</h3>
+                      <span class="zone-sub" data-i18n="pg.harness.sub">Verify &amp; Sync (Δt)</span>
+                    </div>
+                  </div>
+                  <div class="gate-counters">
+                    <span class="gc-ok">✓ <strong id="pg-commits">2</strong></span>
+                    <span class="gc-bad">✕ <strong id="pg-rejects">0</strong></span>
+                  </div>
+                </div>
+                <div class="harness-clean">
+                  <div class="harness-row" id="har-gate-box">
+                    <div class="gate-status ok" id="pg-gate-status">
+                      <i data-lucide="check-circle-2" class="ic sm"></i> <span>All source links verified</span>
+                    </div>
+                  </div>
+                  <div class="harness-row" id="har-delta-box">
+                    <div class="hm-pill-list" id="pg-delta-list"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Background Memorizer Zone (Persistent Memory: Levels 1–3) -->
+            <div class="pg-zone zone-memorizer" id="zone-memorizer">
+              <div class="zone-head">
+                <div class="zone-title">
+                  <span class="z-ic green"><i data-lucide="database-zap" class="ic sm"></i></span>
+                  <div>
+                    <h3 data-i18n="pg.bg.title">Background · Memorizer</h3>
+                    <span class="zone-sub" id="pg-bg-log">Incremental Compression · Levels 1–3 · Click any Semantic Memory card to trace sources</span>
+                  </div>
+                </div>
+                <span class="bg-status-badge" id="pg-bg-badge">Idle · Ready</span>
+              </div>
+
+              <div class="memory-columns">
+                <div class="mem-col col-traj">
+                  <div class="col-head"><i data-lucide="scroll-text" class="ic sm"></i> <strong data-i18n="pg.bg.col1.title">Level 1 · Trajectory (τ)</strong> <span class="col-tag" data-i18n="pg.bg.col1.tag">Raw Turns</span></div>
+                  <div class="pinned-dock" id="pg-traj-dock" hidden></div>
+                  <div class="card-stack" id="pg-traj-list"></div>
+                </div>
+                <div class="mem-col col-ep">
+                  <div class="col-head"><i data-lucide="history" class="ic sm"></i> <strong data-i18n="pg.bg.col2.title">Level 2 · Episodic (E)</strong> <span class="col-tag" data-i18n="pg.bg.col2.tag">Append-Only</span></div>
+                  <div class="pinned-dock" id="pg-ep-dock" hidden></div>
+                  <div class="card-stack" id="pg-ep-list"></div>
+                </div>
+                <div class="mem-col col-sem">
+                  <div class="col-head"><i data-lucide="network" class="ic sm"></i> <strong data-i18n="pg.bg.col3.title">Level 3 · Semantic (S)</strong> <span class="col-tag" data-i18n="pg.bg.col3.tag">Status-Tracked</span></div>
+                  <div class="pinned-dock" id="pg-sem-dock" hidden></div>
+                  <div class="card-stack" id="pg-sem-list"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pg-footer-strip">
+            <div class="layer-mini-grid" id="layer-mini-grid"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════ 03 EXPERIMENTS ═══════════════════════════ -->
+    <section class="sec sec-tint" id="results" aria-labelledby="results-title">
+      <div class="wrap">
+        <div class="sec-head rv">
+          <span class="sec-no" data-i18n="exp.eyebrow">03 · Experiments · KDD 2027</span>
+          <h2 id="results-title" data-i18n="exp.title">Built for long horizons. Proven across benchmarks.</h2>
+        </div>
+
+        <ul class="kpi-strip rv" aria-label="Key experimental highlights">
+          <li class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-ic blue"><i data-lucide="trending-up" class="ic lg"></i></span>
+              <span class="kpi-tag" data-i18n="kpi.1.tag">LongMemEval-S</span>
+            </div>
+            <strong class="blue count-up" data-target="67.5" data-suffix="%">67.5%</strong>
+            <span class="kpi-title" data-i18n="kpi.1.title">100-session QA accuracy</span>
+            <div class="kpi-bars" aria-label="Accuracy comparison">
+              <div class="kbar-row is-ours"><span>ARM</span><div class="kbar-track"><div class="kbar-fill blue" style="width:67.5%"></div></div><span>67.5%</span></div>
+              <div class="kbar-row"><span>Full</span><div class="kbar-track"><div class="kbar-fill orange" style="width:48.2%"></div></div><span>48.2%</span></div>
+              <div class="kbar-row"><span>In-Ctx</span><div class="kbar-track"><div class="kbar-fill red" style="width:37.8%"></div></div><span>37.8%</span></div>
+            </div>
+          </li>
+          <li class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-ic green"><i data-lucide="zap" class="ic lg"></i></span>
+              <span class="kpi-tag" data-i18n="kpi.2.tag">Streaming · 272</span>
+            </div>
+            <strong class="green count-up" data-target="49.1" data-prefix="−" data-suffix="%">−49.1%</strong>
+            <span class="kpi-title" data-i18n="kpi.2.title">Total runtime reduction</span>
+            <div class="kpi-bars" aria-label="Streaming runtime comparison">
+              <div class="kbar-row is-ours"><span>ARM</span><div class="kbar-track"><div class="kbar-fill green" style="width:51%"></div></div><span>19.4k s</span></div>
+              <div class="kbar-row"><span>Sync</span><div class="kbar-track"><div class="kbar-fill muted" style="width:100%"></div></div><span>38.1k s</span></div>
+            </div>
+          </li>
+          <li class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-ic amber"><i data-lucide="clock" class="ic lg"></i></span>
+              <span class="kpi-tag" data-i18n="kpi.3.tag">LoCoMo · Qwen3.5</span>
+            </div>
+            <strong class="amber count-up" data-target="0.86" data-decimals="2" data-suffix=" s">0.86 s</strong>
+            <span class="kpi-title" data-i18n="kpi.3.title">Avg. update time / turn</span>
+            <div class="kpi-bars" aria-label="Memory update speed comparison">
+              <div class="kbar-row is-ours"><span>ARM</span><div class="kbar-track"><div class="kbar-fill amber" style="width:44%"></div></div><span>0.86 s</span></div>
+              <div class="kbar-row"><span>Mem0</span><div class="kbar-track"><div class="kbar-fill muted" style="width:55%"></div></div><span>1.08 s</span></div>
+              <div class="kbar-row"><span>MemGPT</span><div class="kbar-track"><div class="kbar-fill muted" style="width:100%"></div></div><span>1.95 s</span></div>
+            </div>
+          </li>
+          <li class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-ic green"><i data-lucide="shield-check" class="ic lg"></i></span>
+              <span class="kpi-tag" data-i18n="kpi.4.tag">GPT-6 Audit</span>
+            </div>
+            <strong class="green">0 / 1,000</strong>
+            <span class="kpi-title" data-i18n="kpi.4.title">Incorrect memory entries</span>
+            <div class="kpi-bars" aria-label="Audit grounding rates">
+              <div class="kbar-row is-ours"><span>Episodic</span><div class="kbar-track"><div class="kbar-fill green" style="width:97.8%"></div></div><span>97.8%</span></div>
+              <div class="kbar-row is-ours"><span>Semantic</span><div class="kbar-track"><div class="kbar-fill green" style="width:94.6%"></div></div><span>94.6%</span></div>
+            </div>
+          </li>
+        </ul>
+
+        <!-- RQ1: LoCoMo -->
+        <div class="apple-card exp-block rv" id="exp-rq1">
+          <div class="plate-header">
+            <div>
+              <span class="fig-badge"><i data-lucide="trophy" class="ic sm"></i> RQ1 · LoCoMo · Table 3 &amp; App. Table 8</span>
+              <h3 class="plate-title">Overall Performance (Answer Quality &amp; Efficiency)</h3>
+            </div>
+            <div class="toolbar-controls">
+              <div class="seg-control" id="rq1-backbone" role="group" aria-label="Backbone">
+                <button type="button" class="seg active" data-backbone="Qwen3.5-Plus">Qwen3.5-Plus</button>
+                <button type="button" class="seg" data-backbone="Sonnet-4.5">Sonnet-4.5</button>
+                <button type="button" class="seg" data-backbone="GPT-4o-mini">GPT-4o-mini</button>
+              </div>
+              <div class="seg-control" id="rq1-metric" role="group" aria-label="Metric">
+                <button type="button" class="seg active" data-metric="f1">F1</button>
+                <button type="button" class="seg" data-metric="b1">BLEU-1 (B1)</button>
+                <button type="button" class="seg" data-metric="time">Time/Turn (s)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="highlight-pills" id="rq1-pills"></div>
+          <div class="svg-stage" id="rq1-chart"></div>
+
+          <details class="data-fold">
+            <summary><span>Full Table · LoCoMo (<b id="rq1-table-label">Qwen3.5-Plus</b>)</span><span class="plus" aria-hidden="true">+</span></summary>
+            <div class="table-scroll">
+              <table class="acad-table" id="rq1-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Method</th>
+                    <th scope="col" class="num">Single-hop (F1/B1)</th>
+                    <th scope="col" class="num">Multi-hop (F1/B1)</th>
+                    <th scope="col" class="num">Temporal (F1/B1)</th>
+                    <th scope="col" class="num">Open-domain (F1/B1)</th>
+                    <th scope="col" class="num">Tokens (in/out/cache)</th>
+                    <th scope="col" class="num">Time/Turn (s)</th>
+                  </tr>
+                </thead>
+                <tbody id="rq1-tbody"></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+
+        <!-- RQ5: Online Streaming Evaluation -->
+        <div class="apple-card exp-block rv" id="exp-rq5">
+          <div class="plate-header">
+            <div>
+              <span class="fig-badge"><i data-lucide="zap" class="ic sm"></i> RQ5 · AgentMemoryBench · Table 5</span>
+              <h3 class="plate-title">Online Streaming Evaluation (272 Sessions · Qwen3.5-Plus)</h3>
+            </div>
+            <div class="seg-control" id="rq5-view" role="group" aria-label="View">
+              <button type="button" class="seg active" data-view="accuracy">Accuracy (%)</button>
+              <button type="button" class="seg" data-view="runtime">Total Execution Time (s)</button>
+            </div>
+          </div>
+          <div class="highlight-pills">
+            <span class="hpill green"><i data-lucide="zap" class="ic sm"></i> −49.1% Total Execution Time vs. ARM-Sync</span>
+            <span class="hpill blue"><i data-lucide="trending-up" class="ic sm"></i> +8.0% Single-hop / +47.1% Open-domain vs. Mem0</span>
+            <span class="hpill amber"><i data-lucide="clock" class="ic sm"></i> −12.5% Foreground Latency vs. A-MEM</span>
+          </div>
+          <div class="svg-stage" id="rq5-chart"></div>
+          <details class="data-fold">
+            <summary><span>Full Table · Table 5 (Online Streaming)</span><span class="plus" aria-hidden="true">+</span></summary>
+            <div class="table-scroll">
+              <table class="acad-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Method</th>
+                    <th scope="col" class="num">Single. (%)</th>
+                    <th scope="col" class="num">Multi. (%)</th>
+                    <th scope="col" class="num">Temp. (%)</th>
+                    <th scope="col" class="num">Open. (%)</th>
+                    <th scope="col" class="num">Late. (s/QA)</th>
+                    <th scope="col" class="num">Mem. (s)</th>
+                    <th scope="col" class="num">Total (s)</th>
+                  </tr>
+                </thead>
+                <tbody id="rq5-tbody"></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+
+        <!-- Deep-Dive 5-Tab Lab (Ordered RQ2 → RQ3 → RQ4 → LongMemEval-M → Memory Quality Audit) -->
+        <div class="deep-dive rv" id="deep-dive">
+          <div class="deep-tabs" id="deep-tabs" role="tablist" aria-label="Deep-dive analyses">
+            <button type="button" role="tab" aria-selected="true" class="deep-tab active" data-panel="panel-rq2">
+              <i data-lucide="layers-3" class="ic sm"></i> <span>RQ2 · Ablation Study</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" class="deep-tab" data-panel="panel-rq3">
+              <i data-lucide="bot" class="ic sm"></i> <span>RQ3 · Reasoners</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" class="deep-tab" data-panel="panel-rq4">
+              <i data-lucide="blocks" class="ic sm"></i> <span>RQ4 · Context Competition</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" class="deep-tab" data-panel="panel-longmem">
+              <i data-lucide="trending-up" class="ic sm"></i> <span>LongMemEval-M</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" class="deep-tab" data-panel="panel-audit">
+              <i data-lucide="shield-check" class="ic sm"></i> <span>Memory Quality Audit</span>
+            </button>
+          </div>
+
+          <!-- Panel RQ2 (Default Active) -->
+          <div class="deep-panel active" id="panel-rq2" role="tabpanel">
+            <div class="panel-toolbar">
+              <div class="highlight-pills" style="margin:0;">
+                <span class="hpill red"><i data-lucide="triangle-alert" class="ic sm"></i> w/o Semantic Memory: −59% Temporal F1</span>
+                <span class="hpill red"><i data-lucide="shield-alert" class="ic sm"></i> w/o Provenance Tracking: 52.8 → 16.7 Multi-hop</span>
+                <span class="hpill amber"><i data-lucide="git-compare-arrows" class="ic sm"></i> w/o Delta Synchronization: &gt;2× Input Tokens</span>
+              </div>
+              <div class="seg-control" id="rq2-metric" role="group" aria-label="Ablation metric">
+                <button type="button" class="seg active" data-ab="avg">Avg F1</button>
+                <button type="button" class="seg" data-ab="multi">Multi-hop</button>
+                <button type="button" class="seg" data-ab="temp">Temporal</button>
+                <button type="button" class="seg" data-ab="tokens">Input Tokens</button>
+              </div>
+            </div>
+            <div class="svg-stage" id="rq2-chart"></div>
+            <details class="data-fold">
+              <summary><span>Full Table · Table 4 (Ablation Study)</span><span class="plus" aria-hidden="true">+</span></summary>
+              <div class="table-scroll">
+                <table class="acad-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Variant</th>
+                      <th scope="col" class="num">Single-hop</th>
+                      <th scope="col" class="num">Multi-hop</th>
+                      <th scope="col" class="num">Temporal</th>
+                      <th scope="col" class="num">Open-domain</th>
+                      <th scope="col" class="num">Tokens(in/out/cache)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rq2-tbody"></tbody>
+                </table>
+              </div>
+            </details>
+          </div>
+
+          <!-- Panel RQ3 -->
+          <div class="deep-panel" id="panel-rq3" role="tabpanel" hidden>
+            <div class="panel-toolbar">
+              <div class="highlight-pills" style="margin:0;">
+                <span class="hpill blue"><i data-lucide="bot" class="ic sm"></i> Memorizer Fixed: Qwen3.5-Plus</span>
+                <span class="hpill green"><i data-lucide="trending-up" class="ic sm"></i> ~2× F1 @ Qwen3.5-9B</span>
+                <span class="hpill blue"><i data-lucide="trophy" class="ic sm"></i> 51.6 F1 @ Qwen3.5-397B</span>
+              </div>
+              <div class="seg-control" id="rq3-metric" role="group" aria-label="Reasoner generalization metric">
+                <button type="button" class="seg active" data-sc="f1">Overall F1</button>
+                <button type="button" class="seg" data-sc="b1">Overall B1</button>
+                <button type="button" class="seg" data-sc="multi">Multi-hop F1</button>
+              </div>
+            </div>
+            <div class="svg-stage" id="rq3-chart"></div>
+            <details class="data-fold">
+              <summary><span>Full Table · Appendix Table 6 (Qwen3.5 Reasoner Scales)</span><span class="plus" aria-hidden="true">+</span></summary>
+              <div class="table-scroll">
+                <table class="acad-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Model</th>
+                      <th scope="col">Method</th>
+                      <th scope="col" class="num">Single.</th>
+                      <th scope="col" class="num">Multi.</th>
+                      <th scope="col" class="num">Temp.</th>
+                      <th scope="col" class="num">Open.</th>
+                      <th scope="col" class="num">Overall</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rq3-tbody"></tbody>
+                </table>
+              </div>
+            </details>
+          </div>
+
+          <!-- Panel RQ4 -->
+          <div class="deep-panel" id="panel-rq4" role="tabpanel" hidden>
+            <div class="panel-toolbar">
+              <div class="horizon-control">
+                <label for="horizon-slider">Inspect Horizon: <strong id="horizon-label">H100 (100 sessions)</strong></label>
+                <input type="range" id="horizon-slider" min="0" max="4" step="1" value="4" aria-label="Select horizon H5 to H100">
+                <div class="horizon-ticks"><span>H5</span><span>H10</span><span>H20</span><span>H50</span><span>H100</span></div>
+              </div>
+              <div class="seg-control" id="rq4-mode" role="group" aria-label="RQ4 protocol">
+                <button type="button" class="seg active" data-rq4="cumulative">Cumulative (Table 7)</button>
+                <button type="button" class="seg" data-rq4="fixed">Fixed-Question Control (Table 11)</button>
+              </div>
+            </div>
+            <div class="horizon-readout" id="horizon-readout"></div>
+            <div class="svg-stage" id="rq4-chart"></div>
+          </div>
+
+          <!-- Panel LongMemEval-M (~1.5M Tokens) -->
+          <div class="deep-panel" id="panel-longmem" role="tabpanel" hidden>
+            <div class="panel-toolbar">
+              <div class="highlight-pills" style="margin:0;">
+                <span class="hpill blue"><i data-lucide="trending-up" class="ic sm"></i> 56.2% Overall (10.6× Full-Context)</span>
+                <span class="hpill green"><i data-lucide="zap" class="ic sm"></i> +14.7% vs. Naive RAG · +37.1% vs. Mem0</span>
+                <span class="hpill amber"><i data-lucide="database" class="ic sm"></i> ~1.5M Tokens · 12× Context Window</span>
+              </div>
+            </div>
+            <div class="svg-stage" id="longmem-chart"></div>
+            <details class="data-fold">
+              <summary><span>Full Table · Appendix Table 9 (LongMemEval-M)</span><span class="plus" aria-hidden="true">+</span></summary>
+              <div class="table-scroll">
+                <table class="acad-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Method</th>
+                      <th scope="col" class="num">SS-P</th>
+                      <th scope="col" class="num">SS-A</th>
+                      <th scope="col" class="num">SS-U</th>
+                      <th scope="col" class="num">MS</th>
+                      <th scope="col" class="num">KU</th>
+                      <th scope="col" class="num">TR</th>
+                      <th scope="col" class="num">Overall</th>
+                    </tr>
+                  </thead>
+                  <tbody id="longmem-tbody"></tbody>
+                </table>
+              </div>
+            </details>
+          </div>
+
+          <!-- Panel Memory Quality Audit (GPT-6 · Appendix Table 10) -->
+          <div class="deep-panel" id="panel-audit" role="tabpanel" hidden>
+            <div class="panel-toolbar">
+              <div class="highlight-pills" style="margin:0;">
+                <span class="hpill green"><i data-lucide="shield-check" class="ic sm"></i> 0 Incorrect (Appendix Table 10 · GPT-6)</span>
+                <span class="hpill blue"><i data-lucide="history" class="ic sm"></i> 97.8% Episodic Supported (489 / 500)</span>
+                <span class="hpill blue"><i data-lucide="network" class="ic sm"></i> 94.6% Semantic Supported (473 / 500)</span>
+              </div>
+            </div>
+            <div class="audit-grid" id="audit-chart"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════ 04 CASE STUDY ═══════════════════════════ -->
+    <section class="sec" id="case-study" aria-labelledby="case-title">
+      <div class="wrap">
+        <div class="sec-head rv">
+          <span class="sec-no" data-i18n="case.eyebrow">04 · Case Study · RQ6</span>
+          <h2 id="case-title" data-i18n="case.title">One preference update. Full provenance trace.</h2>
+          <p class="sec-lead" data-i18n="case.sub">Meeting time 9:00 AM → 3:00 PM: old fact superseded, new fact grounded.</p>
+        </div>
+
+        <div class="case-stage rv">
+          <div class="case-sidebar">
+            <div class="case-controls-top">
+              <button type="button" class="btn small primary" id="case-play-btn">
+                <i data-lucide="play" class="ic sm"></i> Auto-Play
+              </button>
+              <span class="case-progress" id="case-progress">Step 1 / 4</span>
+            </div>
+            <ol class="case-stepper" id="case-stepper"></ol>
+          </div>
+          <div class="case-canvas-card">
+            <div class="case-diagram" id="case-diagram" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════ 05 PLUGIN & LOCAL WEBUI ═══════════════════════════ -->
+    <section class="sec sec-tint" id="plugin" aria-labelledby="plugin-title">
+      <div class="wrap">
+        <div class="sec-head rv">
+          <span class="sec-no" data-i18n="plugin.eyebrow">05 · Plugin &amp; Local WebUI</span>
+          <h2 id="plugin-title" data-i18n="plugin.title">Drop-in plugin for your coding agent.</h2>
+        </div>
+
+        <div class="plugin-flow-bar rv">
+          <div class="pflow-chip">
+            <span class="p-icon blue"><i data-lucide="terminal" class="ic"></i></span>
+            <div>
+              <strong data-i18n="plugin.step1.title">1. Install CLI</strong>
+              <code>npm i -g @windki/arm-cli</code>
+            </div>
+          </div>
+          <div class="pflow-chip">
+            <span class="p-icon green"><i data-lucide="plug" class="ic"></i></span>
+            <div>
+              <strong data-i18n="plugin.step2.title">2. Attach host</strong>
+              <code>arm install all</code>
+            </div>
+          </div>
+          <div class="pflow-chip">
+            <span class="p-icon amber"><i data-lucide="layout-dashboard" class="ic"></i></span>
+            <div>
+              <strong data-i18n="plugin.step3.title">3. Open arm ui</strong>
+              <code>arm ui --open</code>
+            </div>
+          </div>
+        </div>
+
+        <div class="webui-showcase rv">
+          <div class="webui-showcase-head">
+            <div>
+              <span class="fig-badge"><i data-lucide="monitor" class="ic sm"></i> Local WebUI · arm ui</span>
+              <h3 class="plate-title" id="webui-caption" data-i18n="plugin.ui.cap1">Version, active facts, cache hit rate, latency, Verify &amp; Drain.</h3>
+            </div>
+            <div class="seg-control" id="webui-tabs" role="tablist" aria-label="Local WebUI views">
+              <button type="button" role="tab" aria-selected="true" class="seg active" data-ui="overview" data-i18n="plugin.ui.tab1">Overview</button>
+              <button type="button" role="tab" aria-selected="false" class="seg" data-ui="vault" data-i18n="plugin.ui.tab2">Vault &amp; Provenance</button>
+              <button type="button" role="tab" aria-selected="false" class="seg" data-ui="settings" data-i18n="plugin.ui.tab3">Settings</button>
+            </div>
+          </div>
+          <div class="macos-frame">
+            <div class="macos-bar">
+              <span class="macos-dot r"></span>
+              <span class="macos-dot y"></span>
+              <span class="macos-dot g"></span>
+              <span class="macos-url" id="webui-url">http://127.0.0.1:4321 · Overview</span>
+            </div>
+            <img id="webui-img" src="./images/webui-overview.png" alt="ARM Local WebUI — Overview and Telemetry" loading="lazy">
+          </div>
+          <div class="host-strip">
+            <span class="host-strip-lbl" data-i18n="plugin.hosts.lbl">Host support</span>
+            <div class="host-pills">
+              <span class="host-pill"><i data-lucide="check-circle-2" class="ic xs"></i> DSH NEXT · <span data-i18n="plugin.hosts.ready">Ready</span></span>
+              <span class="host-pill"><i data-lucide="check-circle-2" class="ic xs"></i> Codex CLI · <span data-i18n="plugin.hosts.ready">Ready</span></span>
+              <span class="host-pill"><i data-lucide="check-circle-2" class="ic xs"></i> Claude Code · <span data-i18n="plugin.hosts.ready">Ready</span></span>
+              <span class="host-pill soon"><i data-lucide="clock" class="ic xs"></i> OpenClaw · <span data-i18n="plugin.hosts.soon">Coming Soon</span></span>
+              <span class="host-pill soon"><i data-lucide="clock" class="ic xs"></i> Hermes · <span data-i18n="plugin.hosts.soon">Coming Soon</span></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════ 06 CITATION ═══════════════════════════ -->
+    <section class="sec" id="cite" aria-labelledby="cite-title">
+      <div class="wrap">
+        <div class="sec-head rv">
+          <span class="sec-no" data-i18n="cite.eyebrow">06 · Citation</span>
+          <h2 id="cite-title" data-i18n="cite.title">Cite ARM</h2>
+        </div>
+
+        <div class="cite-card cite-single rv">
+          <div class="cite-head">
+            <div>
+              <span class="fig-badge">BibTeX · KDD 2027</span>
+              <h3>ACM SIGKDD 2027</h3>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="bibtex-code" data-i18n="cite.copy">Copy BibTeX</button>
+          </div>
+          <pre class="code-pre bib-pre"><code id="bibtex-code">@inproceedings{wang2027arm,
+  title     = {Memory in the Background: Asynchronous Reasoner--Memorizer Framework for Long-Horizon Agents},
+  author    = {Wang, Jiawei and Huang, Mianjia and Lv, Zheqi and Le, Yuquan and Fang, Junfeng and Wang, Ziyuan and Ma, Qiwei and Yuan, Shaozu and Li, Xueqi and Quan, Zhe and Chua, Tat-Seng},
+  booktitle = {Proceedings of the 33rd ACM SIGKDD Conference on Knowledge Discovery and Data Mining (KDD)},
+  year      = {2027},
+  url       = {https://github.com/WIndki/ARM-Framework-Plugin}
+}</code></pre>
+          <p class="cite-note">ACM SIGKDD 2027 · San Jose, CA, USA</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-in">
+      <p><strong>ARM</strong> · Memory in the Background · KDD 2027</p>
+      <p class="footer-links">
+        <a href="https://github.com/WIndki/ARM-Framework-Plugin" target="_blank" rel="noopener">GitHub</a>
+        <span>·</span>
+        <a href="#top">Back to top ↑</a>
+      </p>
+    </div>
+  </footer>
+
+  <div class="tooltip" id="chart-tooltip" role="tooltip" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="i18n.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+  <script src="playground.js"></script>
+  <script src="charts.js"></script>
+</body>
+</html>

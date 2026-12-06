@@ -13,7 +13,8 @@
       "!!**/coverage",
       "!!**/.arm/.state",
       "!!**/.tmp",
-      "!!**/*.md"
+      "!!**/*.md",
+      "!!**/site"
     ]
   },
   "css": { "parser": { "tailwindDirectives": true } },
