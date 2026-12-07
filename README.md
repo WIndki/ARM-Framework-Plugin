@@ -5,7 +5,7 @@
 <h3>Memory in the Background: Asynchronous Reasoner–Memorizer Framework for Long-Horizon Agents</h3>
 
 <p>
-  <a href="https://github.com/WIndki/arm-project-website"><img src="https://img.shields.io/badge/KDD%202027-Project%20Page-2563EB" alt="KDD 2027 Project Page" /></a>
+  <a href="https://windki.github.io/ARM-Framework-Plugin/"><img src="https://img.shields.io/badge/KDD%202027-Project%20Page-2563EB" alt="KDD 2027 Project Page" /></a>
   <a href="https://github.com/WIndki/ARM-Framework"><img src="https://img.shields.io/badge/Paper%20Code-ARM--Framework-0F172A" alt="Paper Benchmark Code" /></a>
   <a href="https://www.npmjs.com/package/@windki/arm-cli"><img src="https://img.shields.io/npm/v/@windki/arm-cli?label=%40windki%2Farm-cli&color=059669" alt="npm @windki/arm-cli" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669.svg" alt="MIT License" /></a>
@@ -30,7 +30,7 @@
 
 ---
 
-This repository is the **agent-host plugin implementation** of our KDD 2027 paper, ***Memory in the Background: Asynchronous Reasoner–Memorizer Framework for Long-Horizon Agents*** (project page source: [WIndki/arm-project-website](https://github.com/WIndki/arm-project-website); benchmark reproduction code: [WIndki/ARM-Framework](https://github.com/WIndki/ARM-Framework)).
+This repository is the **agent-host plugin implementation** of our KDD 2027 paper, ***Memory in the Background: Asynchronous Reasoner–Memorizer Framework for Long-Horizon Agents*** (interactive [Project Page](https://windki.github.io/ARM-Framework-Plugin/); paper benchmark reproduction: [WIndki/ARM-Framework](https://github.com/WIndki/ARM-Framework)).
 
 It brings the ARM architecture directly into everyday coding agents — **DeepSeek Harness (DSH NEXT)**, **Codex CLI**, and **Claude Code** *(with **OpenClaw** and **Hermes** coming soon)* — backed by a plain-text Obsidian Markdown memory vault (`.arm/memories.md`) and a local inspection UI (`arm ui`).
 
@@ -55,12 +55,12 @@ Human memory works differently: memory consolidation happens in the background w
 
 | Evaluation | Setting | Key Result |
 | :--- | :--- | :--- |
-| **Context Competition** (`LongMemEval-S`, H5 → H100) | Cumulative 5 to 100 sessions | ARM keeps **67.5%** accuracy at H100, vs. **48.2%** Full-Context and **37.8%** In-Context Memory Management, with roughly half of total tokens visible to the Reasoner |
+| **Context Competition** (`LongMemEval-S`, 5 → 100 sessions) | Cumulative 5 to 100 sessions (H5–H100) | ARM keeps **67.5%** accuracy at 100 sessions, vs. **48.2%** Full-Context and **37.8%** In-Context Memory Management, with roughly half of total tokens visible to the Reasoner |
 | **Online Streaming** (`AgentMemoryBench`, 272 LoCoMo sessions) | Continuous sessions & queries (`Qwen3.5-Plus`) | Asynchronous background execution cuts total runtime by **49.1%** vs. synchronous `ARM-Sync` while maintaining comparable accuracy (**92.9%** Single-hop, **81.8%** Open-domain) |
 | **LoCoMo Overall** (`Claude Sonnet 4.5`) | 4 question categories | Ranks **#1 on 7 of 8** quality metrics (**61.2** Single-hop F1, **52.6** Multi-hop F1, **55.7** Temporal F1) with the shortest amortized construction time (**1.02 s/turn**) |
-| **Memory Grounding Audit** (Appendix Table 10) | 1,000 sampled memory entries | **0 / 1,000** incorrect entries (**97.8%** episodic supported, **94.6%** semantic supported) |
+| **Memory Grounding Audit** (Appendix Table 10, GPT-6) | 1,000 memory entries | **0 / 1,000** incorrect entries (**97.8%** episodic supported, **94.6%** semantic supported) |
 
-> Full benchmark scripts, prompt templates, and ablation tables are in [WIndki/ARM-Framework](https://github.com/WIndki/ARM-Framework) and on the [Project Page](https://github.com/WIndki/arm-project-website).
+> Interactive charts and the step-by-step simulator are live on the [Project Page](https://windki.github.io/ARM-Framework-Plugin/); full benchmark scripts are in [WIndki/ARM-Framework](https://github.com/WIndki/ARM-Framework).
 
 ---
 
@@ -118,7 +118,7 @@ flowchart TB
 
 ### How the Plugin Implements This in Real Coding Hosts
 
-To make ARM practical inside real coding agents without getting in their way, this plugin adds four host-integration guarantees:
+To make ARM practical inside real coding agents without getting in their way, this plugin adds three host-integration guarantees:
 
 - **Zero foreground tool injection**: No custom `memory_save` or `memory_search` tools are added to the host's prompt; the foreground Reasoner inspects `.arm/memories.md` on demand with its own built-in file tools.
 - **Zero trajectory duplication**: `NativeTrajectoryReader` reads each host's existing log format in place (`.jsonl`, `.v4.jsonl.zstd`, or SQLite) by cursor.
@@ -211,7 +211,7 @@ Run each step in order and report actual command outputs:
    - Codex CLI: `arm install codex --no-ui` (writes `~/.codex/hooks.json` without modifying `config.toml`; remind me to approve trust in `/hooks`)
    - Claude Code: `arm install claude --no-ui` (add `--scope workspace` for project-scoped hooks)
 4. Run `arm config show`. If no API key is configured, run `arm ui --open --workspace .` and share the local URL so I can enter Provider / Model / API Key safely.
-5. Run `arm verify --workspace .` and `arm status --workspace .` to verify the workspace memory vault.
+5. Run `arm status --workspace .` to confirm setup (and `arm verify --workspace .` once a session initializes `.arm/memories.md`).
 ```
 
 </details>
@@ -386,7 +386,7 @@ If you build on ARM in your research or projects, please cite our KDD 2027 paper
   author    = {Wang, Jiawei and Huang, Mianjia and Lv, Zheqi and Le, Yuquan and Fang, Junfeng and Wang, Ziyuan and Ma, Qiwei and Yuan, Shaozu and Li, Xueqi and Quan, Zhe and Chua, Tat-Seng},
   booktitle = {Proceedings of the 33rd ACM SIGKDD Conference on Knowledge Discovery and Data Mining (KDD)},
   year      = {2027},
-  url       = {https://github.com/WIndki/ARM-Framework}
+  url       = {https://github.com/WIndki/ARM-Framework-Plugin}
 }
 ```
 
