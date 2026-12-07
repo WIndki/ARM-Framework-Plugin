@@ -6,7 +6,6 @@
 
 <p>
   <a href="https://windki.github.io/ARM-Framework-Plugin/"><img src="https://img.shields.io/badge/KDD%202027-Project%20Page-2563EB" alt="KDD 2027 Project Page" /></a>
-  <a href="https://github.com/WIndki/ARM-Framework"><img src="https://img.shields.io/badge/Paper%20Code-ARM--Framework-0F172A" alt="Paper Benchmark Code" /></a>
   <a href="https://www.npmjs.com/package/@windki/arm-cli"><img src="https://img.shields.io/npm/v/@windki/arm-cli?label=%40windki%2Farm-cli&color=059669" alt="npm @windki/arm-cli" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669.svg" alt="MIT License" /></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node-%3E%3D22.15.0-339933?logo=nodedotjs&logoColor=white" alt="Node >= 22.15.0" /></a>
@@ -20,7 +19,7 @@
   <a href="#hosts"><img src="https://img.shields.io/badge/Hermes-Coming%20Soon-64748B" alt="Hermes Coming Soon" /></a>
 </p>
 
-[Why ARM](#why-arm) · [Framework & Results](#method) · [Quick Start](#quickstart) · [Local WebUI](#webui) · [Hosts](#hosts) · [CLI & Packages](#cli) · [Citation](#citation)
+[Why ARM](#why-arm) · [How It Works](#method) · [Quick Start](#quickstart) · [Local WebUI](#webui) · [Hosts](#hosts) · [CLI & Packages](#cli) · [Citation](#citation)
 
 <p>
   <strong>English</strong> · <a href="./README_CN.md">简体中文</a>
@@ -30,7 +29,7 @@
 
 ---
 
-This repository is the **agent-host plugin implementation** of our KDD 2027 paper, ***Memory in the Background: Asynchronous Reasoner–Memorizer Framework for Long-Horizon Agents*** (interactive [Project Page](https://windki.github.io/ARM-Framework-Plugin/); paper benchmark reproduction: [WIndki/ARM-Framework](https://github.com/WIndki/ARM-Framework)).
+This repository is the **agent-host plugin implementation** of our KDD 2027 paper, ***Memory in the Background: Asynchronous Reasoner–Memorizer Framework for Long-Horizon Agents*** ([Project Page](https://windki.github.io/ARM-Framework-Plugin/)).
 
 It brings the ARM architecture directly into everyday coding agents — **DeepSeek Harness (DSH NEXT)**, **Codex CLI**, and **Claude Code** *(with **OpenClaw** and **Hermes** coming soon)* — backed by a plain-text Obsidian Markdown memory vault (`.arm/memories.md`) and a local inspection UI (`arm ui`).
 
@@ -51,22 +50,13 @@ Human memory works differently: memory consolidation happens in the background w
 - **Background Memorizer** asynchronously compresses newly accumulated trajectories into episodic and semantic memory.
 - **Deterministic Harness** solves the two spatiotemporal challenges created by decoupling — **provenance** (preventing ungrounded memory loss) and **freshness** (delivering timely updates) — through **Provenance Verification** and **Delta Synchronization**.
 
-### Key Findings from the Paper (KDD 2027)
-
-| Evaluation | Setting | Key Result |
-| :--- | :--- | :--- |
-| **Context Competition** (`LongMemEval-S`, 5 → 100 sessions) | Cumulative 5 to 100 sessions (H5–H100) | ARM keeps **67.5%** accuracy at 100 sessions, vs. **48.2%** Full-Context and **37.8%** In-Context Memory Management, with roughly half of total tokens visible to the Reasoner |
-| **Online Streaming** (`AgentMemoryBench`, 272 LoCoMo sessions) | Continuous sessions & queries (`Qwen3.5-Plus`) | Asynchronous background execution cuts total runtime by **49.1%** vs. synchronous `ARM-Sync` while maintaining comparable accuracy (**92.9%** Single-hop, **81.8%** Open-domain) |
-| **LoCoMo Overall** (`Claude Sonnet 4.5`) | 4 question categories | Ranks **#1 on 7 of 8** quality metrics (**61.2** Single-hop F1, **52.6** Multi-hop F1, **55.7** Temporal F1) with the shortest amortized construction time (**1.02 s/turn**) |
-| **Memory Grounding Audit** (Appendix Table 10, GPT-6) | 1,000 memory entries | **0 / 1,000** incorrect entries (**97.8%** episodic supported, **94.6%** semantic supported) |
-
-> Interactive charts and the step-by-step simulator are live on the [Project Page](https://windki.github.io/ARM-Framework-Plugin/); full benchmark scripts are in [WIndki/ARM-Framework](https://github.com/WIndki/ARM-Framework).
+> Interactive benchmark charts, ablation results, and the step-by-step simulator are on the [Project Page](https://windki.github.io/ARM-Framework-Plugin/) (paper benchmark reproduction code: [WIndki/ARM-Framework](https://github.com/WIndki/ARM-Framework)).
 
 ---
 
 <a id="method"></a>
 
-## Framework & Architecture
+## How It Works
 
 <p align="center">
   <img src="./assets/images/arm-architecture.svg" alt="ARM Asynchronous Reasoner-Memorizer Framework Architecture" width="880" />
@@ -359,18 +349,6 @@ All 8 packages are published on npm under `@windki/arm-*`:
 | [`@windki/arm-claude`](https://www.npmjs.com/package/@windki/arm-claude) | Ready | Claude Code lifecycle hooks and transcript JSONL reader |
 | [`@windki/arm-openclaw`](https://www.npmjs.com/package/@windki/arm-openclaw) | Coming Soon (Preview) | OpenClaw plugin hooks and session JSONL reader (preview published; full launch pending) |
 | [`@windki/arm-hermes`](https://www.npmjs.com/package/@windki/arm-hermes) | Coming Soon (Preview) | Hermes `MemoryProvider` and SQLite `state.db` reader (preview published; full launch pending) |
-
----
-
-## Roadmap
-
-- [x] Four-level hierarchical Obsidian memory vault with rollover archives
-- [x] Background incremental compression (`MemorizerAgent`) and deterministic `ProvenanceVerifier`
-- [x] Asynchronous `ArmDaemon`, coalescing `AsyncScheduler`, and `DeltaSynchronizer`
-- [x] Local WebUI (`arm ui`) for vault browsing, provenance inspection, telemetry, and configuration
-- [x] Production integrations for **DeepSeek Harness (DSH NEXT)**, **Codex CLI**, and **Claude Code**
-- [ ] **OpenClaw** full release (coming soon)
-- [ ] **Hermes** full release (coming soon)
 
 ---
 

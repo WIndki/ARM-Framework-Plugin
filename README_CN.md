@@ -6,7 +6,6 @@
 
 <p>
   <a href="https://windki.github.io/ARM-Framework-Plugin/"><img src="https://img.shields.io/badge/KDD%202027-Project%20Page-2563EB" alt="KDD 2027 Project Page" /></a>
-  <a href="https://github.com/WIndki/ARM-Framework"><img src="https://img.shields.io/badge/Paper%20Code-ARM--Framework-0F172A" alt="论文实验代码" /></a>
   <a href="https://www.npmjs.com/package/@windki/arm-cli"><img src="https://img.shields.io/npm/v/@windki/arm-cli?label=%40windki%2Farm-cli&color=059669" alt="npm @windki/arm-cli" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669.svg" alt="MIT License" /></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node-%3E%3D22.15.0-339933?logo=nodedotjs&logoColor=white" alt="Node >= 22.15.0" /></a>
@@ -20,7 +19,7 @@
   <a href="#hosts"><img src="https://img.shields.io/badge/Hermes-Coming%20Soon-64748B" alt="Hermes Coming Soon" /></a>
 </p>
 
-[研究动机](#why-arm) · [方法与实验结论](#method) · [快速上手](#quickstart) · [本地 WebUI](#webui) · [宿主支持](#hosts) · [CLI 与 npm 包](#cli) · [论文引用](#citation)
+[研究动机](#why-arm) · [工作原理](#method) · [快速上手](#quickstart) · [本地 WebUI](#webui) · [宿主支持](#hosts) · [CLI 与 npm 包](#cli) · [论文引用](#citation)
 
 <p>
   <a href="./README.md">English</a> · <strong>简体中文</strong>
@@ -30,7 +29,7 @@
 
 ---
 
-本仓库是 KDD 2027 论文 ***Memory in the Background: Asynchronous Reasoner–Memorizer Framework for Long-Horizon Agents*** 的**编码 Agent 宿主插件实现**（交互式[项目主页](https://windki.github.io/ARM-Framework-Plugin/)；论文实验复现代码：[WIndki/ARM-Framework](https://github.com/WIndki/ARM-Framework)）。
+本仓库是 KDD 2027 论文 ***Memory in the Background: Asynchronous Reasoner–Memorizer Framework for Long-Horizon Agents*** 的**编码 Agent 宿主插件实现**（[项目主页](https://windki.github.io/ARM-Framework-Plugin/)）。
 
 它将 ARM 框架直接带入日常编码 Agent——目前正式支持 **DeepSeek Harness (DSH NEXT)**、**Codex CLI** 与 **Claude Code**（**OpenClaw** 与 **Hermes** 即将上线），配合纯文本 Obsidian Markdown 记忆库（`.arm/memories.md`）与本地可视化控制台（`arm ui`）。
 
@@ -51,22 +50,13 @@
 - **后台 Memorizer** 异步将新增轨迹压缩为情景记忆与语义记忆；
 - **确定性 Harness** 通过 **溯源校验（Provenance Verification）** 与 **增量同步（Delta Synchronization）**，解决解耦带来的两个时空难题——**可溯源性（Provenance）** 与 **时效性（Freshness）**。
 
-### 论文核心实验结果（KDD 2027）
-
-| 评估维度 | 实验设置 | 核心数据 |
-| :--- | :--- | :--- |
-| **上下文竞争测试**（`LongMemEval-S`，5 → 100 轮） | 5 至 100 轮累积会话（H5–H100） | 在 100 轮会话处 ARM 仍保持 **67.5%** 准确率（Full-Context 为 **48.2%**，In-Context 记忆管理降至 **37.8%**），且仅有约一半总 token 进入 Reasoner 上下文 |
-| **在线流式评测**（`AgentMemoryBench`，272 个 LoCoMo 会话） | 会话与提问连续到达（`Qwen3.5-Plus`） | 异步后台执行较同步基线 `ARM-Sync` 减少 **49.1%** 总运行时间，同时保持相近准确率（单跳 **92.9%**，开放域 **81.8%**） |
-| **LoCoMo 综合表现**（`Claude Sonnet 4.5`） | 4 类问题评测 | 在 8 项质量指标中取得 **7 项第一**（单跳 F1 **61.2**、多跳 F1 **52.6**、时序 F1 **55.7**），且平均每轮记忆构建耗时最短（**1.02 s/turn**） |
-| **记忆溯源审计**（附录表 10，GPT-6 评估） | 1,000 条记忆条目 | 错误条目为 **0 / 1,000**（情景记忆支持率 **97.8%**，语义记忆支持率 **94.6%**） |
-
-> 交互式实验图表与分步模拟器见 [项目主页](https://windki.github.io/ARM-Framework-Plugin/)；完整基准评测脚本见 [WIndki/ARM-Framework](https://github.com/WIndki/ARM-Framework)。
+> 完整的基准评测图表、消融实验与交互式步骤演示见 [项目主页](https://windki.github.io/ARM-Framework-Plugin/)（论文实验复现代码见 [WIndki/ARM-Framework](https://github.com/WIndki/ARM-Framework)）。
 
 ---
 
 <a id="method"></a>
 
-## 方法框架与架构设计
+## 工作原理
 
 <p align="center">
   <img src="./assets/images/arm-architecture.svg" alt="ARM 异步推理—记忆框架架构图" width="880" />
@@ -357,18 +347,6 @@ arm ui --port 4321 --workspace .     # 绑定到指定本地端口
 | [`@windki/arm-claude`](https://www.npmjs.com/package/@windki/arm-claude) | 已就绪 | Claude Code 生命周期钩子与对话 `.jsonl` 读取器 |
 | [`@windki/arm-openclaw`](https://www.npmjs.com/package/@windki/arm-openclaw) | Coming Soon（预览包） | OpenClaw 插件钩子与会话读取器（npm 预览包照常发布，正式版即将上线） |
 | [`@windki/arm-hermes`](https://www.npmjs.com/package/@windki/arm-hermes) | Coming Soon（预览包） | Hermes `MemoryProvider` 与 SQLite `state.db` 读取器（npm 预览包照常发布，正式版即将上线） |
-
----
-
-## 路线图
-
-- [x] 四层层次化白盒 Obsidian 记忆库与归档卷
-- [x] 后台增量压缩（`MemorizerAgent`）与确定性 `ProvenanceVerifier`
-- [x] 异步 `ArmDaemon`、批次合并 `AsyncScheduler` 与 `DeltaSynchronizer`
-- [x] 本地 WebUI（`arm ui`：记忆库浏览、溯源抽屉、演进记录、遥测与配置）
-- [x] **DeepSeek Harness (DSH NEXT)**、**Codex CLI**、**Claude Code** 正式版支持
-- [ ] **OpenClaw** 正式版上线（Coming Soon）
-- [ ] **Hermes** 正式版上线（Coming Soon）
 
 ---
 
