@@ -132,10 +132,10 @@
     svg += linesSvg + markersSvg + labelsSvg + `</svg>`;
 
     const glassRed = teaserVisible["Full-Context"]
-      ? `<div class="glass-callout red" style="right:2.5%; top:3.5%; --d:520ms">Long-Context Degradation<span>Full-Context drops 79.7% → 48.2%</span></div>`
+      ? `<div class="glass-callout red" style="right:2.5%; top:3.5%; --d:520ms">Long-Context Degradation<span>Full-Context drops 80.0% → 48.3%</span></div>`
       : "";
     const glassTeal = teaserVisible["In-Context"]
-      ? `<div class="glass-callout teal" style="left:11%; top:56%; --d:600ms">Reasoning–Memory Context Competition<span>In-Context drops 79.2% → 37.8%</span></div>`
+      ? `<div class="glass-callout teal" style="left:11%; top:56%; --d:600ms">Reasoning–Memory Context Competition<span>In-Context drops 80.0% → 37.7%</span></div>`
       : "";
 
     host.innerHTML = svg + glassRed + glassTeal;
@@ -369,7 +369,7 @@
       host.innerHTML = svg;
     } else {
       const W = 920, H = 290, m = { t: 18, r: 170, b: 22, l: 135 };
-      const iw = W - m.l - m.r, ih = H - m.t - m.b, maxS = 43000, rowH = ih / items.length;
+      const iw = W - m.l - m.r, ih = H - m.t - m.b, maxS = 44000, rowH = ih / items.length;
       let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Online streaming total execution time.">`;
       items.forEach((it, idx) => {
         const y = m.t + idx * rowH + 5, bh = Math.min(27, rowH - 10), tw = (it.total / maxS) * iw;
@@ -377,7 +377,7 @@
         const delay = idx * 45;
         svg += `<text x="${m.l - 14}" y="${y + bh / 2 + 5}" text-anchor="end" fill="${it.isOurs ? "var(--green)" : "var(--ink)"}" font-size="14" font-weight="${it.isOurs ? 750 : 550}">${it.name}</text>`;
         svg += `<rect class="tip-target bar-grow-x" style="--d:${delay}ms" x="${m.l}" y="${y}" width="${tw.toFixed(1)}" height="${bh}" rx="7" fill="${fill}" data-tip="<strong>${it.name}</strong><br>Total: <b>${fmtNum(it.total)} s</b> · Late: ${it.late} s/QA"/>`;
-        svg += `<text class="label-fade chart-val" style="--d:${delay + 210}ms" x="${m.l + tw + 10}" y="${y + bh / 2 + 5}" fill="${it.isOurs ? "var(--green)" : "var(--ink-2)"}" font-size="13" font-family="var(--mono)" font-weight="${it.isOurs ? 800 : 550}">${fmtNum(it.total)} s${it.isOurs ? " (−49.1% vs. Sync)" : ""}</text>`;
+        svg += `<text class="label-fade chart-val" style="--d:${delay + 210}ms" x="${m.l + tw + 10}" y="${y + bh / 2 + 5}" fill="${it.isOurs ? "var(--green)" : "var(--ink-2)"}" font-size="13" font-family="var(--mono)" font-weight="${it.isOurs ? 800 : 550}">${fmtNum(it.total)} s${it.isOurs ? " (−53.5% vs. Sync)" : ""}</text>`;
       });
       svg += `</svg>`;
       host.innerHTML = svg;
@@ -438,9 +438,9 @@
       const fic = D.contextCompetition.fixedControl["In-Context"][rq4Idx];
       const farm = D.contextCompetition.fixedControl["ARM"][rq4Idx];
       readout.innerHTML = `
-        <div class="h-card"><div class="h-name">Full-Context · Fixed-Question Control · ${HName}</div><div class="h-acc" style="color:var(--orange)">${ffc.toFixed(1)}%</div><div class="h-tok">−49.9% decline (H5 → H100)</div></div>
-        <div class="h-card"><div class="h-name">In-Context · Fixed-Question Control · ${HName}</div><div class="h-acc" style="color:var(--teal)">${fic.toFixed(1)}%</div><div class="h-tok">−40.0% decline (H5 → H100)</div></div>
-        <div class="h-card ours"><div class="h-name">ARM (Ours) · Fixed-Question Control · ${HName}</div><div class="h-acc" style="color:var(--green)">${farm.toFixed(1)}%</div><div class="h-tok">Only −19.3% decline (H5 → H100)</div></div>
+        <div class="h-card"><div class="h-name">Full-Context · Fixed-Question Control · ${HName}</div><div class="h-acc" style="color:var(--orange)">${ffc.toFixed(1)}%</div><div class="h-tok">−50.0% decline (H5 → H100)</div></div>
+        <div class="h-card"><div class="h-name">In-Context · Fixed-Question Control · ${HName}</div><div class="h-acc" style="color:var(--teal)">${fic.toFixed(1)}%</div><div class="h-tok">−39.5% decline (H5 → H100)</div></div>
+        <div class="h-card ours"><div class="h-name">ARM (Ours) · Fixed-Question Control · ${HName}</div><div class="h-acc" style="color:var(--green)">${farm.toFixed(1)}%</div><div class="h-tok">Only −18.2% decline (H5 → H100)</div></div>
       `;
     }
 

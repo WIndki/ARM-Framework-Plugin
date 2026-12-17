@@ -360,9 +360,10 @@ arm ui --port 4321 --workspace .     # 绑定到指定本地端口
 @inproceedings{wang2027arm,
   title     = {Memory in the Background: Asynchronous Reasoner--Memorizer Framework for Long-Horizon Agents},
   author    = {Wang, Jiawei and Huang, Mianjia and Lv, Zheqi and Le, Yuquan and Fang, Junfeng and Wang, Ziyuan and Ma, Qiwei and Yuan, Shaozu and Li, Xueqi and Quan, Zhe and Chua, Tat-Seng},
-  booktitle = {Proceedings of the 33rd ACM SIGKDD Conference on Knowledge Discovery and Data Mining (KDD)},
+  booktitle = {Proceedings of the 33rd ACM SIGKDD Conference on Knowledge Discovery and Data Mining V.1 (KDD '27)},
   year      = {2027},
-  url       = {https://github.com/WIndki/ARM-Framework-Plugin}
+  doi       = {10.1145/3862868.3871332},
+  url       = {https://doi.org/10.1145/3862868.3871332}
 }
 ```
 

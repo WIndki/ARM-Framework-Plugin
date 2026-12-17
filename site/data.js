@@ -199,7 +199,7 @@ window.ARM_DATA = {
           { name: "Raw-Trajectory", f1: [17.7, 25.5, 9.6, 27.3], b1: [12.5, 14.6, 6.2, 15.3], tokens: [10892, 838, 3280], time: null },
           { name: "MemGPT", f1: [41.0, 26.7, 25.5, 9.2], b1: [34.3, 17.7, 19.4, 7.4], tokens: [16977, null, null], time: null },
           { name: "A-MEM", f1: [44.7, 27.0, 45.9, 12.1], b1: [37.1, 20.1, 36.7, 12.0], tokens: [2520, null, null], time: null },
-          { name: "Mem0", f1: [47.7, 38.7, 48.9, 28.6], b1: [38.7, 27.1, 40.5, 21.6], tokens: [1746, null, null], time: null },
+          { name: "Mem0", f1: [47.7, 38.7, 48.9, 28.6], b1: [38.7, 27.1, 40.5, 21.6], tokens: [1764, null, null], time: null },
           { name: "Memobase", f1: [41.2, 19.5, 49.8, 34.2], b1: [32.7, 15.1, 41.6, 29.8], tokens: [7364, 643, 529], time: null },
           { name: "ARM", f1: [40.6, 30.6, 39.5, 30.2], b1: [30.6, 24.5, 27.5, 24.6], tokens: [4532, 724, 1920], time: null, isOurs: true }
         ]
@@ -208,12 +208,12 @@ window.ARM_DATA = {
   },
 
   streaming: [
-    { name: "Full-Context", single: 80.3, multi: 62.3, temp: 53.3, open: 69.3, late: 8.9, mem: null, total: 18363.6 },
-    { name: "In-Context", single: 82.1, multi: 66.0, temp: 68.2, open: 74.8, late: 10.4, mem: 20036.7, total: 36601.5 },
-    { name: "A-MEM", single: 84.4, multi: 70.9, temp: 76.9, open: 59.4, late: 13.6, mem: 24716.3, total: 40124.9 },
-    { name: "Mem0", single: 86.0, multi: 59.8, temp: 70.1, open: 55.6, late: 9.7, mem: 23842.6, total: 28611.4 },
-    { name: "Memobase", single: 87.1, multi: 65.5, temp: 85.7, open: 57.2, late: 10.3, mem: 26934.2, total: 30878.0 },
-    { name: "ARM-Sync", single: 91.6, multi: 73.9, temp: 92.2, open: 80.1, late: 11.8, mem: 19536.5, total: 38114.9, isSync: true },
+    { name: "Full-Context", single: 80.3, multi: 62.4, temp: 53.2, open: 69.7, late: 8.9, mem: null, total: 18363.6 },
+    { name: "In-Context", single: 82.0, multi: 66.2, temp: 68.2, open: 74.2, late: 10.4, mem: 20036.7, total: 36601.5 },
+    { name: "A-MEM", single: 84.4, multi: 70.9, temp: 76.9, open: 59.1, late: 13.6, mem: 24716.3, total: 40124.9 },
+    { name: "Mem0", single: 86.0, multi: 59.6, temp: 70.2, open: 56.1, late: 9.7, mem: 23842.6, total: 28611.4 },
+    { name: "Memobase", single: 87.2, multi: 65.7, temp: 85.6, open: 57.6, late: 10.3, mem: 26934.2, total: 30878.0 },
+    { name: "ARM-Sync", single: 91.6, multi: 73.7, temp: 92.3, open: 80.3, late: 11.8, mem: 19536.5, total: 41776.1, isSync: true },
     { name: "ARM", single: 92.9, multi: 72.3, temp: 91.3, open: 81.8, late: 11.9, mem: 19417.9, total: 19417.9, isOurs: true }
   ],
 
@@ -222,31 +222,31 @@ window.ARM_DATA = {
     sessions: [5, 10, 20, 50, 100],
     cumulative: {
       "Full-Context": [
-        { h: "H5", acc: 79.7, reasoner: 25053, total: 25053 },
-        { h: "H10", acc: 80.6, reasoner: 46328, total: 46328 },
-        { h: "H20", acc: 71.6, reasoner: 98634, total: 98634 },
-        { h: "H50", acc: 60.3, reasoner: 194590, total: 194590 },
-        { h: "H100", acc: 48.2, reasoner: 454882, total: 454882 }
+        { h: "H5", acc: 80.0, reasoner: 25053, total: 25053 },
+        { h: "H10", acc: 80.0, reasoner: 46328, total: 46328 },
+        { h: "H20", acc: 71.7, reasoner: 98634, total: 98634 },
+        { h: "H50", acc: 60.0, reasoner: 194590, total: 194590 },
+        { h: "H100", acc: 48.3, reasoner: 454882, total: 454882 }
       ],
       "In-Context": [
-        { h: "H5", acc: 79.2, reasoner: 74563, total: 74563 },
-        { h: "H10", acc: 63.6, reasoner: 113562, total: 113562 },
-        { h: "H20", acc: 54.3, reasoner: 152132, total: 152132 },
-        { h: "H50", acc: 46.5, reasoner: 253242, total: 253242 },
-        { h: "H100", acc: 37.8, reasoner: 495632, total: 495632 }
+        { h: "H5", acc: 80.0, reasoner: 74563, total: 74563 },
+        { h: "H10", acc: 63.3, reasoner: 113562, total: 113562 },
+        { h: "H20", acc: 55.0, reasoner: 152132, total: 152132 },
+        { h: "H50", acc: 46.7, reasoner: 253242, total: 253242 },
+        { h: "H100", acc: 37.7, reasoner: 495632, total: 495632 }
       ],
       "ARM": [
-        { h: "H5", acc: 79.1, reasoner: 23154, total: 45053 },
-        { h: "H10", acc: 78.6, reasoner: 46579, total: 125120 },
-        { h: "H20", acc: 75.9, reasoner: 94648, total: 177830 },
-        { h: "H50", acc: 76.6, reasoner: 137880, total: 234874 },
-        { h: "H100", acc: 67.5, reasoner: 186344, total: 364556 }
+        { h: "H5", acc: 80.0, reasoner: 23154, total: 45053 },
+        { h: "H10", acc: 76.7, reasoner: 46579, total: 125120 },
+        { h: "H20", acc: 75.0, reasoner: 94648, total: 177830 },
+        { h: "H50", acc: 76.7, reasoner: 137880, total: 234874 },
+        { h: "H100", acc: 67.7, reasoner: 186344, total: 364556 }
       ]
     },
     fixedControl: {
-      "Full-Context": [93.3, 83.3, 60.0, 56.7, 46.7],
-      "In-Context": [83.3, 76.7, 76.7, 66.7, 50.0],
-      "ARM": [86.7, 83.3, 80.0, 73.3, 70.0]
+      "Full-Context": [91.1, 83.3, 61.1, 55.6, 45.6],
+      "In-Context": [84.4, 77.8, 75.6, 66.7, 51.1],
+      "ARM": [85.6, 82.2, 78.9, 73.3, 70.0]
     }
   },
 
@@ -262,7 +262,7 @@ window.ARM_DATA = {
 
   scaling: [
     { scale: "9B", label: "Qwen3.5-9B", full: { single: [9.5, 5.2], multi: [5.5, 4.9], temp: [9.2, 4.8], open: [12.2, 8.2], overall: [8.9, 5.3] }, arm: { single: [22.5, 10.1], multi: [14.5, 5.9], temp: [12.7, 6.8], open: [24.2, 10.2], overall: [19.1, 8.7] } },
-    { scale: "35B", label: "Qwen3.5-35B", full: { single: [23.1, 17.3], multi: [23.1, 14.6], temp: [23.1, 13.4], open: [23.1, 16.6], overall: [23.1, 16.0] }, arm: { single: [45.5, 33.7], multi: [37.2, 26.1], temp: [34.4, 27.9], open: [28.4, 21.9], overall: [40.6, 30.4] } },
+    { scale: "35B", label: "Qwen3.5-35B", full: { single: [26.8, 17.3], multi: [20.0, 14.6], temp: [16.5, 13.4], open: [22.3, 16.6], overall: [23.1, 16.0] }, arm: { single: [45.5, 33.7], multi: [37.2, 26.1], temp: [34.4, 27.9], open: [28.4, 21.9], overall: [40.6, 30.4] } },
     { scale: "122B", label: "Qwen3.5-122B", full: { single: [37.1, 21.1], multi: [27.2, 17.2], temp: [31.5, 23.8], open: [26.4, 19.5], overall: [33.5, 20.9] }, arm: { single: [49.6, 34.9], multi: [43.0, 37.2], temp: [36.6, 29.3], open: [31.5, 22.1], overall: [44.6, 33.4] } },
     { scale: "397B", label: "Qwen3.5-397B", full: { single: [43.8, 29.4], multi: [29.7, 22.9], temp: [35.9, 28.7], open: [27.6, 19.1], overall: [38.6, 27.4] }, arm: { single: [55.6, 47.2], multi: [50.6, 44.5], temp: [45.1, 33.4], open: [40.6, 32.8], overall: [51.6, 42.9] } }
   ],
@@ -270,10 +270,10 @@ window.ARM_DATA = {
   longMemEvalM: {
     metrics: ["SS-P", "SS-A", "SS-U", "MS", "KU", "TR", "Overall"],
     methods: [
-      { name: "Full-Context", values: [6.5, 11.7, 5.1, 8.6, 3.5, 4.9, 5.3] },
+      { name: "Full-Context", values: [6.7, 12.5, 5.7, 8.3, 3.8, 5.3, 6.8] },
       { name: "Mem0", values: [57.0, 66.0, 50.0, 32.0, 47.0, 29.0, 41.0] },
       { name: "Naive RAG", values: [73.0, 80.0, 53.0, 41.0, 50.0, 35.0, 49.0] },
-      { name: "ARM", values: [74.6, 72.8, 78.9, 46.9, 51.7, 44.7, 56.2], isOurs: true }
+      { name: "ARM", values: [73.3, 73.2, 78.6, 47.4, 51.3, 45.1, 56.2], isOurs: true }
     ]
   },
 

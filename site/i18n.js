@@ -35,7 +35,7 @@ window.ARM_I18N = {
       "Deterministic <strong>Harness</strong> verifies every source link — <strong>0 / 1,000</strong> incorrect entries.",
     "pillar.3.title": "Delta Synchronization",
     "pillar.3.sub":
-      "Syncs only changed facts (Δt) — <strong>67.5%</strong> at 100 sessions · <strong>−49.1%</strong> runtime.",
+      "Syncs only changed facts (Δt) — <strong>67.7%</strong> at 100 sessions · <strong>−53.5%</strong> runtime.",
     "teaser.badge": "Figure 1 · LongMemEval-S (5–100 Sessions)",
     "teaser.title": "Accuracy Across Cumulative Horizons",
     "problem.eyebrow": "01 · The Problem",
@@ -151,7 +151,7 @@ window.ARM_I18N = {
       "确定性 <strong>Harness</strong> 逐条核验出处——审计错误 <strong>0 / 1,000</strong>。",
     "pillar.3.title": "语义增量同步",
     "pillar.3.sub":
-      "仅同步变化事实（Δt）——100 轮准确率 <strong>67.5%</strong> · 耗时 <strong>−49.1%</strong>。",
+      "仅同步变化事实（Δt）——100 轮准确率 <strong>67.7%</strong> · 耗时 <strong>−53.5%</strong>。",
     "teaser.badge": "Figure 1 · LongMemEval-S（5–100 轮会话）",
     "teaser.title": "跨轮次准确率对比",
     "problem.eyebrow": "01 · 核心问题",
