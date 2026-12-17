@@ -222,25 +222,25 @@ window.ARM_DATA = {
     sessions: [5, 10, 20, 50, 100],
     cumulative: {
       "Full-Context": [
-        { h: "H5", acc: 80.0, reasoner: 25053, total: 25053 },
-        { h: "H10", acc: 80.0, reasoner: 46328, total: 46328 },
-        { h: "H20", acc: 71.7, reasoner: 98634, total: 98634 },
-        { h: "H50", acc: 60.0, reasoner: 194590, total: 194590 },
-        { h: "H100", acc: 48.3, reasoner: 454882, total: 454882 }
+        { h: "H5", acc: 79.7, reasoner: 25053, total: 25053 },
+        { h: "H10", acc: 80.6, reasoner: 46328, total: 46328 },
+        { h: "H20", acc: 71.6, reasoner: 98634, total: 98634 },
+        { h: "H50", acc: 60.3, reasoner: 194590, total: 194590 },
+        { h: "H100", acc: 48.2, reasoner: 454882, total: 454882 }
       ],
       "In-Context": [
-        { h: "H5", acc: 80.0, reasoner: 74563, total: 74563 },
-        { h: "H10", acc: 63.3, reasoner: 113562, total: 113562 },
-        { h: "H20", acc: 55.0, reasoner: 152132, total: 152132 },
-        { h: "H50", acc: 46.7, reasoner: 253242, total: 253242 },
-        { h: "H100", acc: 37.7, reasoner: 495632, total: 495632 }
+        { h: "H5", acc: 79.2, reasoner: 74563, total: 74563 },
+        { h: "H10", acc: 63.6, reasoner: 113562, total: 113562 },
+        { h: "H20", acc: 54.3, reasoner: 152132, total: 152132 },
+        { h: "H50", acc: 46.5, reasoner: 253242, total: 253242 },
+        { h: "H100", acc: 37.8, reasoner: 495632, total: 495632 }
       ],
       "ARM": [
-        { h: "H5", acc: 80.0, reasoner: 23154, total: 45053 },
-        { h: "H10", acc: 76.7, reasoner: 46579, total: 125120 },
-        { h: "H20", acc: 75.0, reasoner: 94648, total: 177830 },
-        { h: "H50", acc: 76.7, reasoner: 137880, total: 234874 },
-        { h: "H100", acc: 67.7, reasoner: 186344, total: 364556 }
+        { h: "H5", acc: 79.1, reasoner: 23154, total: 45053 },
+        { h: "H10", acc: 78.6, reasoner: 46579, total: 125120 },
+        { h: "H20", acc: 75.9, reasoner: 94648, total: 177830 },
+        { h: "H50", acc: 76.6, reasoner: 137880, total: 234874 },
+        { h: "H100", acc: 67.5, reasoner: 186344, total: 364556 }
       ]
     },
     fixedControl: {

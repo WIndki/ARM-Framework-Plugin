@@ -132,10 +132,10 @@
     svg += linesSvg + markersSvg + labelsSvg + `</svg>`;
 
     const glassRed = teaserVisible["Full-Context"]
-      ? `<div class="glass-callout red" style="right:2.5%; top:3.5%; --d:520ms">Long-Context Degradation<span>Full-Context drops 80.0% → 48.3%</span></div>`
+      ? `<div class="glass-callout red" style="right:2.5%; top:3.5%; --d:520ms">Long-Context Degradation<span>Full-Context drops 79.7% → 48.2%</span></div>`
       : "";
     const glassTeal = teaserVisible["In-Context"]
-      ? `<div class="glass-callout teal" style="left:11%; top:56%; --d:600ms">Reasoning–Memory Context Competition<span>In-Context drops 80.0% → 37.7%</span></div>`
+      ? `<div class="glass-callout teal" style="left:11%; top:56%; --d:600ms">Reasoning–Memory Context Competition<span>In-Context drops 79.2% → 37.8%</span></div>`
       : "";
 
     host.innerHTML = svg + glassRed + glassTeal;
