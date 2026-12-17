@@ -1372,9 +1372,55 @@ h1, h2, h3, h4, p, ul, ol, pre, dl, dd { margin: 0; }
 }
 .lang-btn:hover { border-color: var(--blue); color: var(--blue); }
 
-/* Apple-Style Frosted One-Line Install Bar (Directly Under Hero CTA) */
-.install-dock {
+/* Elegant Apple-Style Plugin Spotlight Banner (Below Hero CTA, Above Install Dock) */
+.hero-spotlight {
+  position: relative;
   margin: 26px auto 0; max-width: 820px; text-align: left;
+  display: flex; align-items: flex-start; gap: 15px;
+  padding: 17px 22px; border-radius: 20px;
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(135deg, rgba(0, 113, 227, 0.055) 0%, rgba(0, 156, 100, 0.05) 100%) padding-box,
+    linear-gradient(var(--panel), var(--panel)) padding-box,
+    linear-gradient(125deg, rgba(0, 113, 227, 0.45), rgba(0, 156, 100, 0.40), rgba(0, 113, 227, 0.18)) border-box;
+  box-shadow:
+    0 14px 36px -12px rgba(0, 113, 227, 0.18),
+    0 2px 10px rgba(0, 0, 0, 0.035);
+  overflow: hidden;
+}
+[data-theme="dark"] .hero-spotlight {
+  background:
+    linear-gradient(135deg, rgba(41, 151, 255, 0.12) 0%, rgba(40, 209, 150, 0.09) 100%) padding-box,
+    linear-gradient(var(--panel), var(--panel)) padding-box,
+    linear-gradient(125deg, rgba(41, 151, 255, 0.48), rgba(40, 209, 150, 0.42), rgba(41, 151, 255, 0.22)) border-box;
+  box-shadow:
+    0 16px 40px -12px rgba(41, 151, 255, 0.24),
+    0 2px 12px rgba(0, 0, 0, 0.36);
+}
+.hero-spotlight::before {
+  content: ""; position: absolute; inset: 0 0 auto 0; height: 2px;
+  background: linear-gradient(90deg, var(--blue), #00a37a);
+  opacity: 0.78; pointer-events: none;
+}
+.spotlight-ic {
+  width: 36px; height: 36px; border-radius: 12px; flex: none; margin-top: 2px;
+  display: grid; place-items: center; color: #ffffff;
+  background: linear-gradient(135deg, var(--blue), #00a37a);
+  box-shadow: 0 6px 16px -4px rgba(0, 113, 227, 0.42);
+}
+.spotlight-text { flex: 1; min-width: 0; }
+.spotlight-title {
+  margin: 0 0 5px; font-size: 15.5px; font-weight: 730; line-height: 1.4;
+  color: var(--ink); letter-spacing: -0.012em;
+}
+.spotlight-body {
+  margin: 0; font-size: 14.5px; line-height: 1.6; color: var(--ink-2);
+  letter-spacing: -0.005em;
+}
+
+/* Apple-Style Frosted One-Line Install Bar (Directly Under Spotlight) */
+.install-dock {
+  margin: 14px auto 0; max-width: 820px; text-align: left;
   background: var(--glass);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
@@ -1384,6 +1430,9 @@ h1, h2, h3, h4, p, ul, ol, pre, dl, dd { margin: 0; }
 .install-dock-head {
   display: flex; align-items: center; justify-content: space-between;
   gap: 12px; flex-wrap: wrap; margin-bottom: 12px;
+}
+.exp-note {
+  margin: -4px 0 14px; font-size: 13.5px; line-height: 1.5; color: var(--ink-3);
 }
 .install-badge {
   display: inline-flex; align-items: center; gap: 6px;

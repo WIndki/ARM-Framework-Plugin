@@ -544,7 +544,7 @@
     return `
       <div class="mem-card card-sem status-rejected" data-card-id="sem-bad">
         <div class="mc-top"><span class="mc-id" style="color:var(--red)">Blocked Candidate</span><span class="mc-badge superseded">rejected</span></div>
-        <div class="mc-key">Hallucinated / Unverified</div>
+        <div class="mc-key">Unverified · Missing Source</div>
         <div class="mc-val" style="font-size:13.5px">${state.rejectedTempCard.text}</div>
         <div class="mc-prov" style="color:var(--red)"><span>✕ No source turn found</span></div>
       </div>

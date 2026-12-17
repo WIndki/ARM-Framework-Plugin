@@ -213,17 +213,13 @@
 
   // 4b. Apple-style One-Line Install Dock
   const installCommands = {
-    unix: {
-      prompt: "$",
-      cmd: "curl -fsSL https://raw.githubusercontent.com/WIndki/ARM-Framework-Plugin/main/scripts/install.sh | sh",
-    },
-    win: {
-      prompt: "PS>",
-      cmd: "irm https://raw.githubusercontent.com/WIndki/ARM-Framework-Plugin/main/scripts/install.ps1 | iex",
-    },
     npm: {
       prompt: "$",
       cmd: "npm i -g @windki/arm-cli && arm install all",
+    },
+    pnpm: {
+      prompt: "$",
+      cmd: "pnpm add -g @windki/arm-cli && arm install all",
     },
   };
   const installPrompt = document.getElementById("install-prompt");

@@ -120,11 +120,11 @@
         <div class="hero-cta rv in d2">
           <button class="btn primary" type="button" id="paper-placeholder-btn">
             <i data-lucide="file-text" class="ic"></i>
-            <span data-i18n="hero.paperBtn">Paper</span> <span class="pill-soon">KDD 2027</span>
+            <span data-i18n="hero.paperBtn">Paper</span> <span class="pill-soon">Coming soon</span>
           </button>
           <a class="btn" href="https://github.com/WIndki/ARM-Framework-Plugin" target="_blank" rel="noopener">
             <i data-lucide="github" class="ic"></i>
-            <span data-i18n="hero.github">GitHub</span>
+            <span data-i18n="hero.github">GitHub Plugin</span>
           </a>
           <a class="btn glass-green" href="#playground">
             <i data-lucide="bot" class="ic"></i>
@@ -136,19 +136,27 @@
           </a>
         </div>
 
+        <!-- Elegant Plugin Spotlight Callout -->
+        <div class="hero-spotlight rv in d2" aria-label="ARM GitHub Plugin overview">
+          <span class="spotlight-ic" aria-hidden="true"><i data-lucide="sparkles" class="ic sm"></i></span>
+          <div class="spotlight-text">
+            <p class="spotlight-title" data-i18n="install.title">Give your coding agent persistent, non-blocking memory.</p>
+            <p class="spotlight-body" data-i18n="install.desc">Install our GitHub plugin for DSH NEXT, Codex CLI, or Claude Code so your agent remembers project decisions across sessions — faster replies, leaner prompts, no stale conflicts, and every memory traceable to your real conversations.</p>
+          </div>
+        </div>
+
         <!-- Apple-Style One-Line Plugin Install Bar -->
         <div class="install-dock rv in d2" id="install-dock" aria-label="One-line plugin installer">
           <div class="install-dock-head">
             <span class="install-badge"><i data-lucide="terminal" class="ic xs"></i> <span data-i18n="install.badge">One-line install · v0.1.2</span></span>
             <div class="seg-control" id="install-tabs" role="tablist" aria-label="Install method">
-              <button type="button" role="tab" aria-selected="true" class="seg active" data-install="unix" data-i18n="install.tabUnix">macOS / Linux</button>
-              <button type="button" role="tab" aria-selected="false" class="seg" data-install="win" data-i18n="install.tabWin">Windows (PS7)</button>
-              <button type="button" role="tab" aria-selected="false" class="seg" data-install="npm" data-i18n="install.tabNpm">npm</button>
+              <button type="button" role="tab" aria-selected="true" class="seg active" data-install="npm" data-i18n="install.tabNpm">npm</button>
+              <button type="button" role="tab" aria-selected="false" class="seg" data-install="pnpm" data-i18n="install.tabPnpm">pnpm</button>
             </div>
           </div>
           <div class="install-cmd-row">
             <span class="install-prompt" id="install-prompt">$</span>
-            <code class="install-cmd-code" id="install-cmd">curl -fsSL https://raw.githubusercontent.com/WIndki/ARM-Framework-Plugin/main/scripts/install.sh | sh</code>
+            <code class="install-cmd-code" id="install-cmd">npm i -g @windki/arm-cli &amp;&amp; arm install all</code>
             <button type="button" class="install-copy-btn" id="install-copy-btn">
               <i data-lucide="copy" class="ic xs"></i> <span id="install-copy-lbl" data-i18n="install.copy">Copy</span>
             </button>
@@ -179,14 +187,14 @@
               <div class="claim-icon amber"><i data-lucide="shield-check" class="ic"></i></div>
               <h3 data-i18n="pillar.2.title">Provenance Verification</h3>
             </div>
-            <p class="claim-sub" data-i18n-html="pillar.2.sub">Deterministic <strong>Harness</strong> checks every source link before commit — <strong>0 / 1,000</strong> incorrect entries in audit.</p>
+            <p class="claim-sub" data-i18n-html="pillar.2.sub">The <strong>Harness</strong> checks each entry's structure and traces its source links before saving it.</p>
           </li>
           <li class="claim-card">
             <div class="claim-head">
               <div class="claim-icon green"><i data-lucide="git-compare-arrows" class="ic"></i></div>
               <h3 data-i18n="pillar.3.title">Delta Synchronization</h3>
             </div>
-            <p class="claim-sub" data-i18n-html="pillar.3.sub">Syncs only changed semantic facts (Δt) to the <strong>Reasoner</strong> — <strong>67.7%</strong> at 100 sessions &amp; <strong>−53.5%</strong> streaming runtime.</p>
+            <p class="claim-sub" data-i18n-html="pillar.3.sub">The <strong>Reasoner</strong> receives only the semantic facts that changed since its last update.</p>
           </li>
         </ul>
 
@@ -216,6 +224,7 @@
         <div class="sec-head rv">
           <span class="sec-no" data-i18n="problem.eyebrow">01 · The Problem</span>
           <h2 id="problem-title" data-i18n="problem.title">Why memory shouldn't live inside your context.</h2>
+          <p class="sec-sub" data-i18n="problem.sub">After 100 sessions on LongMemEval-S, stuffing raw history into the prompt degrades accuracy — and managing memory inside the same prompt hurts even more.</p>
         </div>
 
         <!-- Visual 3-Paradigm Context Window Comparison (Visual-First, Zero Prose Bloat) -->
@@ -246,7 +255,7 @@
               </div>
             </div>
             <div class="ctx-tok-foot">
-              <span data-i18n="problem.tokLbl">Prompt load</span>
+              <span data-i18n="problem.tokLbl">H100 token usage</span>
               <strong>455K tokens</strong>
             </div>
           </div>
@@ -279,7 +288,7 @@
               </div>
             </div>
             <div class="ctx-tok-foot">
-              <span data-i18n="problem.tokLbl">Prompt load</span>
+              <span data-i18n="problem.tokLbl">H100 token usage</span>
               <strong>496K tokens</strong>
             </div>
           </div>
@@ -314,7 +323,7 @@
               </div>
             </div>
             <div class="ctx-tok-foot">
-              <span data-i18n="problem.tokLbl">Prompt load</span>
+              <span data-i18n="problem.tokLbl">H100 token usage</span>
               <strong>186K fg · 365K total</strong>
             </div>
           </div>
@@ -358,7 +367,7 @@
         <div class="sec-head rv">
           <span class="sec-no" data-i18n="pg.eyebrow">02 · Interactive Playground</span>
           <h2 id="pg-title" data-i18n="pg.title">Build, verify, and sync memory step by step.</h2>
-          <p class="sec-sub" data-i18n="pg.sub">Switch modes, trigger an event, or click any Fact card to trace its source.</p>
+          <p class="sec-sub" data-i18n="pg.sub">Try a scenario and click any fact card to trace its source. Scenarios are scripted and context bars are illustrative.</p>
         </div>
 
         <div class="pg-shell rv" id="pg-root" data-mode="arm">
@@ -400,7 +409,7 @@
             </button>
             <button type="button" class="act-btn act-red" id="act-fault">
               <span class="act-ic"><i data-lucide="shield-alert" class="ic sm"></i></span>
-              <span class="act-txt"><strong data-i18n="pg.act.fault.title">Test hallucination</strong><small data-i18n="pg.act.fault.sub">Invalid candidate · Provenance gate</small></span>
+              <span class="act-txt"><strong data-i18n="pg.act.fault.title">Test a broken link</strong><small data-i18n="pg.act.fault.sub">Blocked by Harness</small></span>
             </button>
           </div>
 
@@ -555,6 +564,7 @@
         <div class="sec-head rv">
           <span class="sec-no" data-i18n="exp.eyebrow">03 · Experiments · KDD 2027</span>
           <h2 id="results-title" data-i18n="exp.title">Built for long horizons. Proven across benchmarks.</h2>
+          <p class="sec-sub" data-i18n="exp.sub">Evaluated across LoCoMo, LongMemEval, and AgentMemoryBench for accuracy, context scaling, streaming speed, and provenance grounding.</p>
         </div>
 
         <ul class="kpi-strip rv" aria-label="Key experimental highlights">
@@ -577,7 +587,7 @@
               <span class="kpi-tag" data-i18n="kpi.2.tag">Streaming · 272</span>
             </div>
             <strong class="green count-up" data-target="53.5" data-prefix="−" data-suffix="%">−53.5%</strong>
-            <span class="kpi-title" data-i18n="kpi.2.title">Total runtime reduction</span>
+            <span class="kpi-title" data-i18n="kpi.2.title">Runtime vs. synchronous ARM</span>
             <div class="kpi-bars" aria-label="Streaming runtime comparison">
               <div class="kbar-row is-ours"><span>ARM</span><div class="kbar-track"><div class="kbar-fill green" style="width:46.5%"></div></div><span>19.4k s</span></div>
               <div class="kbar-row"><span>Sync</span><div class="kbar-track"><div class="kbar-fill muted" style="width:100%"></div></div><span>41.8k s</span></div>
@@ -586,10 +596,10 @@
           <li class="kpi-card">
             <div class="kpi-top">
               <span class="kpi-ic amber"><i data-lucide="clock" class="ic lg"></i></span>
-              <span class="kpi-tag" data-i18n="kpi.3.tag">LoCoMo · Qwen3.5</span>
+              <span class="kpi-tag" data-i18n="kpi.3.tag">LoCoMo · Qwen3.5-Plus</span>
             </div>
             <strong class="amber count-up" data-target="0.86" data-decimals="2" data-suffix=" s">0.86 s</strong>
-            <span class="kpi-title" data-i18n="kpi.3.title">Avg. update time / turn</span>
+            <span class="kpi-title" data-i18n="kpi.3.title">Mean build time per turn</span>
             <div class="kpi-bars" aria-label="Memory update speed comparison">
               <div class="kbar-row is-ours"><span>ARM</span><div class="kbar-track"><div class="kbar-fill amber" style="width:44%"></div></div><span>0.86 s</span></div>
               <div class="kbar-row"><span>Mem0</span><div class="kbar-track"><div class="kbar-fill muted" style="width:55%"></div></div><span>1.08 s</span></div>
@@ -602,7 +612,7 @@
               <span class="kpi-tag" data-i18n="kpi.4.tag">GPT-6 Audit</span>
             </div>
             <strong class="green">0 / 1,000</strong>
-            <span class="kpi-title" data-i18n="kpi.4.title">Incorrect memory entries</span>
+            <span class="kpi-title" data-i18n="kpi.4.title">Rated incorrect · 38 incomplete</span>
             <div class="kpi-bars" aria-label="Audit grounding rates">
               <div class="kbar-row is-ours"><span>Episodic</span><div class="kbar-track"><div class="kbar-fill green" style="width:97.8%"></div></div><span>97.8%</span></div>
               <div class="kbar-row is-ours"><span>Semantic</span><div class="kbar-track"><div class="kbar-fill green" style="width:94.6%"></div></div><span>94.6%</span></div>
@@ -672,6 +682,7 @@
             <span class="hpill blue"><i data-lucide="trending-up" class="ic sm"></i> +8.0% Single-hop / +45.8% Open-domain vs. Mem0</span>
             <span class="hpill amber"><i data-lucide="clock" class="ic sm"></i> −12.5% Foreground Latency vs. A-MEM</span>
           </div>
+          <p class="exp-note" data-i18n="exp.rq5.note">ARM runs background memory updates in parallel with answering queries, while ARM-Sync waits for pending updates to finish before answering.</p>
           <div class="svg-stage" id="rq5-chart"></div>
           <details class="data-fold">
             <summary><span>Full Table · Table 5 (Online Streaming)</span><span class="plus" aria-hidden="true">+</span></summary>
@@ -732,7 +743,7 @@
             </div>
             <div class="svg-stage" id="rq2-chart"></div>
             <details class="data-fold">
-              <summary><span>Full Table · Table 4 (Ablation Study)</span><span class="plus" aria-hidden="true">+</span></summary>
+              <summary><span>Full Table · Table 4 (Ablation Study, F1 / B1)</span><span class="plus" aria-hidden="true">+</span></summary>
               <div class="table-scroll">
                 <table class="acad-table">
                   <thead>
@@ -808,8 +819,8 @@
           <div class="deep-panel" id="panel-longmem" role="tabpanel" hidden>
             <div class="panel-toolbar">
               <div class="highlight-pills" style="margin:0;">
-                <span class="hpill blue"><i data-lucide="trending-up" class="ic sm"></i> 56.2% Overall (8.3× Full-Context)</span>
-                <span class="hpill green"><i data-lucide="zap" class="ic sm"></i> +14.7% vs. Naive RAG · +37.1% vs. Mem0</span>
+                <span class="hpill blue"><i data-lucide="trending-up" class="ic sm"></i> LongMemEval-M · Overall accuracy</span>
+                <span class="hpill green"><i data-lucide="zap" class="ic sm"></i> ARM 56.2% vs. Full-Context 6.8% (8.3×)</span>
                 <span class="hpill amber"><i data-lucide="database" class="ic sm"></i> ~1.5M Tokens · 12× Context Window</span>
               </div>
             </div>
@@ -840,7 +851,7 @@
           <div class="deep-panel" id="panel-audit" role="tabpanel" hidden>
             <div class="panel-toolbar">
               <div class="highlight-pills" style="margin:0;">
-                <span class="hpill green"><i data-lucide="shield-check" class="ic sm"></i> 0 Incorrect (Appendix Table 10 · GPT-6)</span>
+                <span class="hpill green"><i data-lucide="shield-check" class="ic sm"></i> 0 incorrect · 38 incomplete (Table 10 · GPT-6)</span>
                 <span class="hpill blue"><i data-lucide="history" class="ic sm"></i> 97.8% Episodic Supported (489 / 500)</span>
                 <span class="hpill blue"><i data-lucide="network" class="ic sm"></i> 94.6% Semantic Supported (473 / 500)</span>
               </div>
@@ -857,7 +868,7 @@
         <div class="sec-head rv">
           <span class="sec-no" data-i18n="case.eyebrow">04 · Case Study · RQ6</span>
           <h2 id="case-title" data-i18n="case.title">One preference update. Full provenance trace.</h2>
-          <p class="sec-lead" data-i18n="case.sub">Meeting time 9:00 AM → 3:00 PM: old fact superseded, new fact grounded.</p>
+          <p class="sec-sub" data-i18n="case.sub">In this example, ARM tracks a meeting change from 9:00 AM to 3:00 PM, marks the old fact superseded, and answers using the verified update.</p>
         </div>
 
         <div class="case-stage rv">
@@ -882,7 +893,8 @@
       <div class="wrap">
         <div class="sec-head rv">
           <span class="sec-no" data-i18n="plugin.eyebrow">05 · Plugin &amp; Local WebUI</span>
-          <h2 id="plugin-title" data-i18n="plugin.title">Drop-in plugin for your coding agent.</h2>
+          <h2 id="plugin-title" data-i18n="plugin.title">Use ARM with your coding agent.</h2>
+          <p class="sec-sub" data-i18n="plugin.sub">Install once to give DSH NEXT, Codex CLI, or Claude Code persistent background memory — stored as readable Obsidian Markdown (.arm/memories.md) with a local WebUI (arm ui).</p>
         </div>
 
         <div class="plugin-flow-bar rv">
@@ -913,7 +925,7 @@
           <div class="webui-showcase-head">
             <div>
               <span class="fig-badge"><i data-lucide="monitor" class="ic sm"></i> Local WebUI · arm ui</span>
-              <h3 class="plate-title" id="webui-caption" data-i18n="plugin.ui.cap1">Version, active facts, cache hit rate, latency, Verify &amp; Drain.</h3>
+              <h3 class="plate-title" id="webui-caption" data-i18n="plugin.ui.cap1">Inspect daemon status, memory version, active facts, cache hit rate, and latency — or run Verify &amp; Drain in one click.</h3>
             </div>
             <div class="seg-control" id="webui-tabs" role="tablist" aria-label="Local WebUI views">
               <button type="button" role="tab" aria-selected="true" class="seg active" data-ui="overview" data-i18n="plugin.ui.tab1">Overview</button>
@@ -961,14 +973,19 @@
             <button type="button" class="copy-btn" data-copy-target="bibtex-code" data-i18n="cite.copy">Copy BibTeX</button>
           </div>
           <pre class="code-pre bib-pre"><code id="bibtex-code">@inproceedings{wang2027arm,
-  title     = {Memory in the Background: Asynchronous Reasoner--Memorizer Framework for Long-Horizon Agents},
+  title     = {{Memory in the Background: Asynchronous Reasoner-Memorizer Framework for Long-Horizon Agents}},
   author    = {Wang, Jiawei and Huang, Mianjia and Lv, Zheqi and Le, Yuquan and Fang, Junfeng and Wang, Ziyuan and Ma, Qiwei and Yuan, Shaozu and Li, Xueqi and Quan, Zhe and Chua, Tat-Seng},
-  booktitle = {Proceedings of the 33rd ACM SIGKDD Conference on Knowledge Discovery and Data Mining V.1 (KDD '27)},
+  booktitle = {Proceedings of the 33rd ACM SIGKDD Conference on Knowledge Discovery and Data Mining V.1},
+  series    = {KDD '27},
   year      = {2027},
+  publisher = {Association for Computing Machinery},
+  address   = {New York, NY, USA},
+  location  = {San Jose, CA, USA},
+  isbn      = {979-8-4007-3134-1},
   doi       = {10.1145/3862868.3871332},
   url       = {https://doi.org/10.1145/3862868.3871332}
 }</code></pre>
-          <p class="cite-note">ACM SIGKDD 2027 · San Jose, CA, USA · <a href="https://doi.org/10.1145/3862868.3871332" target="_blank" rel="noopener">DOI: 10.1145/3862868.3871332</a></p>
+          <p class="cite-note">ACM SIGKDD 2027 · San Jose, CA, USA</p>
         </div>
       </div>
     </section>

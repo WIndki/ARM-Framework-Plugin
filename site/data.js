@@ -190,8 +190,8 @@ window.ARM_DATA = {
       "GPT-4o-mini": {
         label: "GPT-4o-mini (Appendix)",
         highlights: [
-          { icon: "trending-up", label: "+50.0% Avg F1 vs. Full-Context" },
-          { icon: "minimize-2", label: "−58.4% Input Tokens vs. Raw-Trajectory" },
+          { icon: "trending-up", label: "Mean F1 across 4 categories · ARM 35.2 / Full-Context 23.5 / Raw-Trajectory 20.0" },
+          { icon: "minimize-2", label: "58.4% fewer uncached input tokens than Raw-Trajectory" },
           { icon: "info", label: "#2 Multi-hop & Open-domain (Weak Backbone)" }
         ],
         methods: [
